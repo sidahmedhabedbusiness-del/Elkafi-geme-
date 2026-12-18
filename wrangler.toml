@@ -11,7 +11,7 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "elkafi-games-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "a87249e8-2dd1-4fac-a550-84b91825660a"
 
 [[r2_buckets]]
 binding = "GAMES_BUCKET"
