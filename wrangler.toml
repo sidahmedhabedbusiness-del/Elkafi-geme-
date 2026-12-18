@@ -1,0 +1,29 @@
+name = "elkafi-games"
+main = "src/worker.js"
+compatibility_date = "2025-12-01"
+workers_dev = false
+
+routes = [
+  { pattern = "games.elkafi.app/*", zone_name = "elkafi.app" },
+  { pattern = "play.elkafi.app/*", zone_name = "elkafi.app" }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "elkafi-games-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "GAMES_BUCKET"
+bucket_name = "elkafi-games"
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+PORTAL_ORIGIN = "https://games.elkafi.app"
+PLAY_ORIGIN = "https://play.elkafi.app"
+# ضع البريد الحقيقي للإدارة كـ Secret عبر Cloudflare Dashboard أو:
+# wrangler secret put ADMIN_EMAIL
+# wrangler secret put SESSION_PEPPER
