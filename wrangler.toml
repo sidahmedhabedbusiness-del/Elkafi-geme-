@@ -19,7 +19,7 @@ bucket_name = "elkafi-games"
 
 [[kv_namespaces]]
 binding = "CACHE"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "fdab90d0ef4c4fe9afa3307bdaec9598"
 
 [vars]
 PORTAL_ORIGIN = "https://games.elkafi.app"
