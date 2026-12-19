@@ -203,45 +203,73 @@ export function renderDevPage() {
 
       $('saveAllBtn').onclick = async () => {
         try {
-          $('uploadHint').textContent = 'جاري حفظ بيانات اللعبة...';
-          $('uploadProg').style.width = '12%';
-          const created = await window.ekgApi('/api/dev/games', {
-            method: 'POST',
-            body: {
-              titleAr: $('tAr').value,
-              titleEn: $('tEn').value,
-              slug: $('slug').value,
-              category: $('cat').value,
-              orientation: $('orient').value,
-              descriptionAr: $('descAr').value,
-              descriptionEn: $('descEn').value,
-              versionTag: $('verTag').value || '1.0.0'
+          async function uploadWithRetry(url, makeFormData, label) {
+            let lastErr = null;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const r = await fetch(url, { method: 'POST', body: makeFormData(), credentials: 'include' });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + r.status));
+                return data;
+              } catch (e) {
+                lastErr = e;
+                if (attempt < 3) {
+                  $('uploadHint').textContent = 'إعادة محاولة ' + label + ' (' + (attempt + 1) + '/3)...';
+                  await new Promise(res => setTimeout(res, 1200 * attempt));
+                }
+              }
             }
-          });
-          lastCreatedGameId = created.gameId;
-          lastCreatedVersionId = created.versionId;
+            throw new Error(label + ': ' + (lastErr && lastErr.message || 'فشل الاتصال'));
+          }
+
+          if (!lastCreatedGameId) {
+            $('uploadHint').textContent = 'جاري حفظ بيانات اللعبة...';
+            $('uploadProg').style.width = '12%';
+            const created = await window.ekgApi('/api/dev/games', {
+              method: 'POST',
+              body: {
+                titleAr: $('tAr').value,
+                titleEn: $('tEn').value,
+                slug: $('slug').value,
+                category: $('cat').value,
+                orientation: $('orient').value,
+                descriptionAr: $('descAr').value,
+                descriptionEn: $('descEn').value,
+                versionTag: $('verTag').value || '1.0.0'
+              }
+            });
+            lastCreatedGameId = created.gameId;
+            lastCreatedVersionId = created.versionId;
+          }
 
           const cover = $('coverFile').files[0];
           if (cover) {
             $('uploadHint').textContent = 'جاري رفع صورة الغلاف إلى R2...';
             $('uploadProg').style.width = '40%';
-            const fd = new FormData();
-            fd.append('gameId', lastCreatedGameId);
-            fd.append('file', cover);
-            const r = await fetch('/api/dev/upload/cover', { method: 'POST', body: fd, credentials: 'include' });
-            if (!r.ok) throw new Error('تعذر رفع صورة الغلاف');
+            const coverBuf = await cover.arrayBuffer();
+            const coverBlob = new Blob([coverBuf], { type: cover.type || 'image/webp' });
+            await uploadWithRetry('/api/dev/upload/cover', () => {
+              const fd = new FormData();
+              fd.append('gameId', lastCreatedGameId);
+              fd.append('file', coverBlob, cover.name || 'cover.webp');
+              return fd;
+            }, 'رفع الغلاف');
           }
 
           const gFiles = [...$('gameFile').files];
           if (gFiles.length) {
             for (let i = 0; i < gFiles.length; i++) {
-              $('uploadHint').textContent = 'جاري رفع ' + gFiles[i].name + ' (' + (i + 1) + '/' + gFiles.length + ')...';
-              const fd = new FormData();
-              fd.append('gameId', lastCreatedGameId);
-              fd.append('versionId', lastCreatedVersionId);
-              fd.append('file', gFiles[i]);
-              const r = await fetch('/api/dev/upload/game-file', { method: 'POST', body: fd, credentials: 'include' });
-              if (!r.ok) throw new Error('فشل رفع الملف: ' + gFiles[i].name);
+              const gf = gFiles[i];
+              $('uploadHint').textContent = 'جاري رفع ' + gf.name + ' (' + (i + 1) + '/' + gFiles.length + ')...';
+              const gBuf = await gf.arrayBuffer();
+              const gBlob = new Blob([gBuf], { type: gf.type || 'application/octet-stream' });
+              await uploadWithRetry('/api/dev/upload/game-file', () => {
+                const fd = new FormData();
+                fd.append('gameId', lastCreatedGameId);
+                fd.append('versionId', lastCreatedVersionId);
+                fd.append('file', gBlob, gf.name || 'index.html');
+                return fd;
+              }, 'رفع ' + gf.name);
               $('uploadProg').style.width = Math.round(45 + ((i + 1) / gFiles.length) * 55) + '%';
             }
           }
