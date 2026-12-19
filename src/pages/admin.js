@@ -30,7 +30,7 @@ export function renderAdminPage() {
       </section>
 
       <section class="card reveal d2" style="margin-bottom:18px">
-        <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طلبات سحب أرباح المطورين</h2>
+        <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طلبات الانضمام كمطورين</h2><div id="devReqsList" style="color:var(--muted);font-size:13px;margin-bottom:14px"></div><h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طلبات سحب أرباح المطورين</h2>
         <div id="payoutsList" style="color:var(--muted);font-size:13px">جاري التحميل...</div>
       </section>
 
@@ -96,10 +96,11 @@ export function renderAdminPage() {
       };
 
       async function load() {
-        const [ov, rv, po, st, au] = await Promise.all([
+        const [ov, rv, po, dr, st, au] = await Promise.all([
           window.ekgApi('/api/admin/overview'),
           window.ekgApi('/api/admin/reviews'),
           window.ekgApi('/api/admin/payouts'),
+          window.ekgApi('/api/admin/developer-requests'),
           window.ekgApi('/api/admin/settings'),
           window.ekgApi('/api/admin/audit')
         ]);
@@ -127,6 +128,16 @@ export function renderAdminPage() {
           + '</div>'
         ).join('') : 'لا توجد ألعاب بانتظار المراجعة حالياً.';
 
+        const reqs = dr.requests || [];
+        $('devReqsList').innerHTML = reqs.length ? reqs.map(x =>
+          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">'
+          + '<div><strong>' + esc(x.studio_name) + '</strong> — ' + esc(x.email) + '<div style="font-size:11.5px;color:var(--muted)">' + esc(x.reason) + '</div></div>'
+          + '<div style="display:flex;gap:6px">'
+          + (x.status === 'pending'
+            ? '<button class="btn btn-ok btn-sm" onclick="devReqDecide(\\'' + x.id + '\\',\\'approved\\')">موافقة</button><button class="btn btn-danger btn-sm" onclick="devReqDecide(\\'' + x.id + '\\',\\'rejected\\')">رفض</button>'
+            : '<span class="chip">' + esc(x.status) + '</span>')
+          + '</div></div>'
+        ).join('') : 'لا توجد طلبات مطورين حالياً.';
         const payouts = po.payouts || [];
         $('payoutsList').innerHTML = payouts.length ? payouts.map(p =>
           '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">'
@@ -162,6 +173,13 @@ export function renderAdminPage() {
         } catch (e) { window.ekgToast(e.message); }
       };
 
+      window.devReqDecide = async (id, status) => {
+        try {
+          await window.ekgApi('/api/admin/developer-requests/' + id, { method: 'PUT', body: { status } });
+          window.ekgToast('تم تحديث طلب المطور');
+          load();
+        } catch (e) { window.ekgToast(e.message); }
+      };
       window.payDecide = async (id, status) => {
         try {
           await window.ekgApi('/api/admin/payouts/' + id, { method: 'PUT', body: { status } });

@@ -39,7 +39,7 @@ export function renderDevPage() {
 
     <div id="devGate" class="card reveal d1 hidden" style="max-width:520px;margin:20px auto;text-align:center">
       <h2 style="font-size:19px;font-weight:900;margin-bottom:8px">بوابة المطورين</h2>
-      <p style="color:var(--muted);font-size:14px;margin-bottom:16px">سجّل الدخول بحساب مطور لرفع ألعاب HTML5 والصور ومتابعة الأرباح.</p>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:16px">هذه اللوحة للمطورين المعتمدين فقط. يمكنك إرسال طلب مطور من صفحة حسابك.</p>
       <a class="btn btn-primary" href="/account">الانتقال إلى الحساب</a>
     </div>
 
