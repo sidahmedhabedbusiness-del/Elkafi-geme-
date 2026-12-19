@@ -119,7 +119,7 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '' }) {
   .brand {
     display: flex; align-items: center; gap: 10px;
     text-decoration: none; color: var(--text); font-weight: 900; font-size: 16px;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.01em; white-space: nowrap;
   }
   .brand svg { width: 32px; height: 32px; flex-shrink: 0; transition: transform .35s var(--spring); }
   .brand:hover svg { transform: rotate(-6deg) scale(1.06); }
@@ -264,7 +264,7 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '' }) {
     <nav class="desktop-nav">${desktopLinks}</nav>
     <div class="top-actions">
       <button class="icon-btn" id="themeToggle" aria-label="تبديل المظهر">${ICONS.sun}</button>
-      <a class="btn btn-primary btn-sm" id="headerAccountBtn" href="/account">حسابي</a>
+      <a class="btn btn-primary btn-sm" id="headerAccountBtn" href="/account" style="white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis;display:inline-block">حسابي</a>
     </div>
   </header>
 
