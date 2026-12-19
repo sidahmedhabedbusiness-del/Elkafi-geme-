@@ -591,12 +591,15 @@ self.addEventListener('fetch', (e) => {
 
       if (path === '/api/dev/games' && method === 'POST') {
         const b = await readJson(req);
-        if (!b?.titleAr || !b?.titleEn || !b?.slug) return err('invalid_input', 'أكمل الاسم والرابط المختصر', 400);
+        const titleAr = String(b?.titleAr || b?.titleEn || '').trim();
+        if (!titleAr) return err('invalid_input', 'أدخل اسم اللعبة على الأقل', 400);
+        const titleEn = String(b?.titleEn || titleAr).trim();
         const gameId = uid(); const versionId = uid(); const ts = nowSec();
-        const slug = String(b.slug).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 48);
+        const rawSlug = String(b?.slug || titleEn || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
+        const slug = (rawSlug || 'game') + '-' + gameId.slice(0, 6);
         await env.DB.batch([
-          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).bind(gameId, slug, b.titleAr, b.titleEn, String(b.descriptionAr || ''), String(b.descriptionEn || ''), b.category || 'arcade', b.orientation || 'any', u.id, ts, ts),
-          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, String(b.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
+          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).bind(gameId, slug, titleAr, titleEn, String(b?.descriptionAr || ''), String(b?.descriptionEn || ''), b?.category || 'arcade', b?.orientation || 'any', u.id, ts, ts),
+          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, String(b?.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
         ]);
         return json({ ok: true, gameId, versionId, slug }, 201);
       }
@@ -604,7 +607,7 @@ self.addEventListener('fetch', (e) => {
       if (path === '/api/dev/upload/cover' && method === 'POST') {
         const fd = await req.formData();
         const gameId = String(fd.get('gameId') || '');
-        const file = fd.get('file');
+        const file = fd.get('file') || fd.get('cover');
         if (!gameId || !file || typeof file === 'string') return err('invalid_upload', 'ملف الصورة مطلوب', 400);
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(gameId).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
@@ -620,11 +623,21 @@ self.addEventListener('fetch', (e) => {
       if (path === '/api/dev/upload/game-file' && method === 'POST') {
         const fd = await req.formData();
         const gameId = String(fd.get('gameId') || '');
-        const versionId = String(fd.get('versionId') || '');
+        let versionId = String(fd.get('versionId') || '');
+        const versionTag = String(fd.get('versionTag') || '1.0.0').slice(0, 20);
         const file = fd.get('file');
-        if (!gameId || !versionId || !file || typeof file === 'string') return err('invalid_upload', 'بيانات الملف ناقصة', 400);
+        if (!gameId || !file || typeof file === 'string') return err('invalid_upload', 'بيانات الملف ناقصة', 400);
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(gameId).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        if (!versionId) {
+          const lv = await env.DB.prepare('SELECT id FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(gameId).first();
+          if (lv && lv.id) {
+            versionId = lv.id;
+          } else {
+            versionId = uid();
+            await env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, versionTag, `games/${gameId}/${versionId}/`, nowSec()).run();
+          }
+        }
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
         const ext = (safeName.split('.').pop() || '').toLowerCase();
         if (!MIME[ext]) return err('invalid_type', 'نوع الملف غير مسموح', 400);
