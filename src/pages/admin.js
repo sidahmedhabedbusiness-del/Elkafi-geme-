@@ -1,212 +1,279 @@
-// src/pages/admin.js — Locked Admin Panel (Sandbox Preview, Reviews, Payouts, Revenue, Audit)
+// src/pages/admin.js — El-Kafi Games v5 Hidden Admin Console (Tabbed KPI Ops + Quick Templates + Reports Triage + Spotlight + Backup)
 import { renderLayout } from '../layout.js';
 
 export function renderAdminPage() {
   const body = `
-    <style>
-      .preview-modal {
-        position: fixed; inset: 0; z-index: 90; background: #050608;
-        display: flex; flex-direction: column;
-      }
-      .preview-bar {
-        display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
-      }
-      .preview-frame { flex: 1; width: 100%; border: 0; background: #000; }
-    </style>
-
-    <div id="adminLock" class="card reveal d1 hidden" style="max-width:520px;margin:20px auto;text-align:center">
-      <h2 style="font-size:19px;font-weight:900;margin-bottom:8px">لوحة الإدارة مقفلة</h2>
-      <p style="color:var(--muted);font-size:14px;margin-bottom:16px">الوصول مقتصر على البريد الإلكتروني المعتمد في متغير <code>ADMIN_EMAIL</code> السري على السيرفر.</p>
-      <a class="btn btn-primary" href="/account">تسجيل الدخول</a>
-    </div>
-
-    <div id="adminApp" class="hidden">
-      <div class="kpi-grid reveal d1" id="adminKpis"></div>
-
-      <section class="card reveal d2" style="margin-bottom:18px">
-        <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طابور المراجعة اليدوية</h2>
-        <div id="reviewsList" style="color:var(--muted);font-size:13px">جاري التحميل...</div>
-      </section>
-
-      <section class="card reveal d2" style="margin-bottom:18px">
-        <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طلبات الانضمام كمطورين</h2><div id="devReqsList" style="color:var(--muted);font-size:13px;margin-bottom:14px"></div><h2 style="font-size:17px;font-weight:900;margin-bottom:12px">طلبات سحب أرباح المطورين</h2>
-        <div id="payoutsList" style="color:var(--muted);font-size:13px">جاري التحميل...</div>
-      </section>
-
-      <div class="grid-2 reveal d3">
-        <section class="card">
-          <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">إعدادات المنصة والأرباح</h2>
-          <div class="field"><label>الفاصل بين الإعلانات (ثانية)</label><input class="input" id="cooldown" type="number" /></div>
-          <div class="field"><label>أقصى حجم للحزمة (MB)</label><input class="input" id="maxMb" type="number" /></div>
-          <div class="field"><label>نسبة المطور من الإعلانات (%)</label><input class="input" id="revShare" type="number" min="1" max="100" /></div>
-          <div class="field"><label>سعر ألف ظهور Midgame ($)</label><input class="input" id="ecpmMid" type="number" step="0.01" /></div>
-          <div class="field"><label>سعر ألف ظهور Rewarded ($)</label><input class="input" id="ecpmRew" type="number" step="0.01" /></div>
-          <button class="btn btn-primary" id="saveSetBtn">حفظ الإعدادات</button>
-        </section>
-
-        <section class="card">
-          <h2 style="font-size:17px;font-weight:900;margin-bottom:12px">سجل التدقيق (Audit Log)</h2>
-          <div id="auditList" style="color:var(--muted);font-size:12px"></div>
-        </section>
-      </div>
-    </div>
-
-    <div class="preview-modal hidden" id="previewModal">
-      <div class="preview-bar">
-        <div><strong id="prevTitle">معاينة Sandbox</strong> <span class="chip warn">وضع الاختبار</span></div>
-        <div style="display:flex;gap:6px">
-          <button class="btn btn-sm" id="prevFsBtn">ملء الشاشة</button>
-          <button class="btn btn-danger btn-sm" id="prevCloseBtn">إغلاق</button>
+    <div id="adminApp">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <div>
+          <h1 style="font-size:21px;font-weight:900;">لوحة الإدارة</h1>
+          <div style="font-size:12.5px;color:var(--muted);">مراجعة الألعاب، اعتماد المطورين، معالجة البلاغات، والتحكم في الواجهة.</div>
         </div>
+        <a class="btn btn-soft btn-sm" href="/api/admin/backup" target="_blank" rel="noopener">نسخة احتياطية JSON</a>
       </div>
-      <iframe class="preview-frame" id="prevFrame" allow="fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val" id="aKpiGames">0</div><div class="kpi-lbl">الألعاب</div></div>
+        <div class="kpi"><div class="kpi-val" id="aKpiPending">0</div><div class="kpi-lbl">قيد المراجعة</div></div>
+        <div class="kpi"><div class="kpi-val" id="aKpiUsers">0</div><div class="kpi-lbl">المستخدمون</div></div>
+        <div class="kpi"><div class="kpi-val" id="aKpiRev">$0.00</div><div class="kpi-lbl">إجمالي الإيرادات</div></div>
+      </div>
+
+      <div class="tabs" id="adminTabs">
+        <button class="tab-btn active" type="button" data-tab="reviews">المراجعة</button>
+        <button class="tab-btn" type="button" data-tab="devreqs">طلبات المطورين</button>
+        <button class="tab-btn" type="button" data-tab="reports">البلاغات</button>
+        <button class="tab-btn" type="button" data-tab="payouts">المدفوعات</button>
+        <button class="tab-btn" type="button" data-tab="settings">الإعدادات والسجل</button>
+      </div>
+
+      <section class="tab-panel active" id="tab-reviews">
+        <div class="card" style="margin-bottom:12px;">
+          <div style="font-size:12.5px;font-weight:800;color:var(--muted);margin-bottom:6px;">قوالب الرد السريع (تُنسخ تلقائياً لمربع الملاحظة):</div>
+          <div class="row" id="tplChips">
+            <button class="btn btn-soft btn-sm" type="button" data-tpl="الوصف قصير جداً، أضف طريقة اللعب والمميزات.">نقص وصف</button>
+            <button class="btn btn-soft btn-sm" type="button" data-tpl="صورة الغلاف غير واضحة أو غير مناسبة للمقاس.">غلاف غير واضح</button>
+            <button class="btn btn-soft btn-sm" type="button" data-tpl="اللعبة تظهر شاشة سوداء أو لا تعمل عند التشغيل.">عطل شاشة</button>
+            <button class="btn btn-soft btn-sm" type="button" data-tpl="عناصر التحكم على الهاتف غير واضحة أو لا تستجيب.">تحكم غير واضح</button>
+          </div>
+          <input class="input" id="quickNote" placeholder="ملاحظة المراجعة الاختيارية (تصل للمطور)..." style="margin-top:8px;" />
+        </div>
+        <div id="reviewsList" style="display:flex;flex-direction:column;gap:12px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-devreqs">
+        <div id="devReqsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-reports">
+        <div id="reportsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-payouts">
+        <div id="payoutsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-settings">
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">إعدادات المنصة والبانر</h2>
+            <form id="settingsForm">
+              <div class="field">
+                <label>اللعبة المميزة في البانر الرئيسي (Spotlight)</label>
+                <select class="select" id="setFeatured"><option value="">تلقائي (الأكثر لعباً)</option></select>
+              </div>
+              <div class="field">
+                <label>شريط الإعلان العلوي (اتركه فارغاً لإخفائه)</label>
+                <input class="input" id="setAnnouncement" placeholder="مثال: تم إطلاق تحديات الأسبوع الجديد!" />
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>نسبة المطور (%)</label><input class="input" id="setShare" type="number" min="0" max="100" /></div>
+                <div class="field"><label>الحد الأدنى للسحب ($)</label><input class="input" id="setMinPay" type="number" min="1" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label>الإعلانات</label>
+                  <select class="select" id="setAds"><option value="true">مُفعّلة</option><option value="false">موقوفة</option></select>
+                </div>
+                <div class="field">
+                  <label>وضع الصيانة</label>
+                  <select class="select" id="setMaint"><option value="0">عادي (يعمل)</option><option value="1">صيانة مؤقتة</option></select>
+                </div>
+              </div>
+              <button class="btn btn-primary" type="submit" style="width:100%;">حفظ الإعدادات</button>
+            </form>
+          </div>
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">سجل التدقيق (Audit Log)</h2>
+            <div id="auditList" style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto;font-size:12px;"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Admin Sandbox Preview Modal -->
+    <div class="modal-bg" id="admPrevModal">
+      <div class="modal-box" style="max-width:920px;">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <strong id="admPrevTitle">تجربة اللعبة في العزل</strong>
+          <button class="btn btn-danger btn-sm" type="button" id="admPrevClose">إغلاق</button>
+        </div>
+        <iframe id="admPrevFrame" style="width:100%;height:520px;border:0;border-radius:12px;background:#000;" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+      </div>
     </div>
   `;
 
   const script = `
     (async function () {
       const $ = (id) => document.getElementById(id);
-      const user = await window.ekgAuthReady;
-      if (!user || !user.isAdmin) {
-        $('adminLock').classList.remove('hidden');
-        return;
-      }
-      $('adminApp').classList.remove('hidden');
 
-      function esc(s) {
-        return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      }
+      document.querySelectorAll('#adminTabs .tab-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.querySelectorAll('#adminTabs .tab-btn').forEach((x) => x.classList.toggle('active', x === b));
+          document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
+        });
+      });
 
-      $('prevCloseBtn').onclick = () => {
-        $('prevFrame').src = 'about:blank';
-        $('previewModal').classList.add('hidden');
-      };
-      $('prevFsBtn').onclick = () => {
-        if ($('prevFrame').requestFullscreen) $('prevFrame').requestFullscreen();
-      };
+      $('tplChips').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-tpl]');
+        if (b) { $('quickNote').value = b.dataset.tpl; window.ekgToast('تم إدراج القالب في مربع الملاحظة'); }
+      });
 
-      window.tryGame = async (versionId) => {
-        try {
-          const d = await window.ekgApi('/api/admin/reviews/' + versionId + '/preview');
-          $('prevTitle').textContent = d.titleAr + ' (v' + d.versionTag + ')';
-          $('prevFrame').src = d.previewUrl;
-          $('previewModal').classList.remove('hidden');
-        } catch (e) { window.ekgToast(e.message); }
-      };
-
-      async function load() {
-        const [ov, rv, po, dr, st, au] = await Promise.all([
-          window.ekgApi('/api/admin/overview'),
-          window.ekgApi('/api/admin/reviews'),
-          window.ekgApi('/api/admin/payouts'),
-          window.ekgApi('/api/admin/developer-requests'),
-          window.ekgApi('/api/admin/settings'),
-          window.ekgApi('/api/admin/audit')
+      async function loadAll() {
+        const [ov, rv, dr, rp, po, st, au, gm] = await Promise.all([
+          window.ekgApi('/api/admin/overview').catch(() => ({ stats: {} })),
+          window.ekgApi('/api/admin/reviews').catch(() => ({ reviews: [] })),
+          window.ekgApi('/api/admin/developer-requests').catch(() => ({ requests: [] })),
+          window.ekgApi('/api/admin/reports').catch(() => ({ reports: [] })),
+          window.ekgApi('/api/admin/payouts').catch(() => ({ payouts: [] })),
+          window.ekgApi('/api/admin/settings').catch(() => ({ settings: {} })),
+          window.ekgApi('/api/admin/audit').catch(() => ({ logs: [] })),
+          window.ekgApi('/api/admin/games').catch(() => ({ games: [] }))
         ]);
-        $('adminKpis').innerHTML =
-          '<div class="kpi"><div class="val">' + ov.stats.games + '</div><div class="lbl">الألعاب</div></div>' +
-          '<div class="kpi"><div class="val">' + ov.stats.pendingReviews + '</div><div class="lbl">بانتظار المراجعة</div></div>' +
-          '<div class="kpi"><div class="val">' + ov.stats.users + '</div><div class="lbl">المستخدمون</div></div>' +
-          '<div class="kpi"><div class="val">$' + Number(ov.stats.grossRevenueUsd || 0).toFixed(2) + '</div><div class="lbl">إجمالي الإيرادات</div></div>';
+
+        const s = ov.stats || {};
+        $('aKpiGames').textContent = s.games || 0;
+        $('aKpiPending').textContent = s.pendingReviews || 0;
+        $('aKpiUsers').textContent = s.users || 0;
+        $('aKpiRev').textContent = '$' + Number(s.grossRevenueUsd || 0).toFixed(2);
 
         const reviews = rv.reviews || [];
-        $('reviewsList').innerHTML = reviews.length ? reviews.map(r =>
-          '<div style="padding:14px 0;border-bottom:1px solid var(--border)">'
-          + '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">'
-          + '<div style="display:flex;align-items:center;gap:10px">'
-          + (r.thumbnail_url ? '<img src="' + esc(r.thumbnail_url) + '" style="width:52px;height:52px;border-radius:12px;object-fit:cover" alt="">' : '')
-          + '<div><strong>' + esc(r.title_ar) + '</strong> <span class="chip warn">v' + esc(r.version_tag) + '</span>'
-          + '<div style="font-size:12px;color:var(--muted)">' + esc(r.developer_email) + ' • ' + (r.bundle_size_kb || 0) + ' KB</div></div></div>'
-          + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
-          + '<button class="btn btn-primary btn-sm" onclick="tryGame(\\'' + r.version_id + '\\')">تجربة اللعبة</button>'
-          + '<button class="btn btn-ok btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'approved\\')">نشر</button>'
-          + '<button class="btn btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'changes_requested\\')">تعديل</button>'
-          + '<button class="btn btn-danger btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'rejected\\')">رفض</button>'
-          + '</div></div>'
-          + (r.description_ar ? '<div style="font-size:12px;color:var(--muted);margin-top:8px">' + esc(r.description_ar) + '</div>' : '')
-          + '</div>'
-        ).join('') : 'لا توجد ألعاب بانتظار المراجعة حالياً.';
+        $('reviewsList').innerHTML = reviews.length ? reviews.map((r) =>
+          '<div class="card">' +
+          '<div class="row" style="justify-content:space-between;align-items:flex-start;">' +
+          '<div class="row" style="flex:1;min-width:220px;">' +
+          (r.thumbnail_url ? '<img src="' + window.ekgEsc(r.thumbnail_url) + '" alt="" style="width:72px;height:50px;object-fit:cover;border-radius:12px;" />' : '') +
+          '<div><strong>' + window.ekgEsc(r.title_ar) + '</strong> <span class="badge badge-gold">' + window.ekgEsc(r.version_tag) + '</span>' +
+          '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(r.developer_email) + ' • ' + (r.bundle_size_kb || 0) + ' KB</div></div></div>' +
+          '<div class="row">' +
+          '<button class="btn btn-soft btn-sm" type="button" data-prev="' + r.version_id + '">تجربة</button>' +
+          '<button class="btn btn-ok btn-sm" type="button" data-dec="approved" data-ver="' + r.version_id + '">نشر</button>' +
+          '<button class="btn btn-soft btn-sm" type="button" data-dec="changes_requested" data-ver="' + r.version_id + '">تعديل</button>' +
+          '<button class="btn btn-danger btn-sm" type="button" data-dec="rejected" data-ver="' + r.version_id + '">رفض</button>' +
+          '</div></div>' +
+          (r.description_ar ? '<p style="font-size:12.5px;color:var(--muted);margin-top:8px;">' + window.ekgEsc(r.description_ar) + '</p>' : '') +
+          '</div>'
+        ).join('') : '<div class="card empty">لا توجد ألعاب بانتظار المراجعة</div>';
 
         const reqs = dr.requests || [];
-        $('devReqsList').innerHTML = reqs.length ? reqs.map(x =>
-          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">'
-          + '<div><strong>' + esc(x.studio_name) + '</strong> — ' + esc(x.email) + '<div style="font-size:11.5px;color:var(--muted)">' + esc(x.reason) + '</div></div>'
-          + '<div style="display:flex;gap:6px">'
-          + (x.status === 'pending'
-            ? '<button class="btn btn-ok btn-sm" onclick="devReqDecide(\\'' + x.id + '\\',\\'approved\\')">موافقة</button><button class="btn btn-danger btn-sm" onclick="devReqDecide(\\'' + x.id + '\\',\\'rejected\\')">رفض</button>'
-            : '<span class="chip">' + esc(x.status) + '</span>')
-          + '</div></div>'
-        ).join('') : 'لا توجد طلبات مطورين حالياً.';
-        const payouts = po.payouts || [];
-        $('payoutsList').innerHTML = payouts.length ? payouts.map(p =>
-          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">'
-          + '<div><strong>$' + Number(p.amount_usd).toFixed(2) + '</strong> — ' + esc(p.display_name) + ' (' + esc(p.method) + ': ' + esc(p.destination) + ')</div>'
-          + '<div style="display:flex;gap:6px">'
-          + (p.status === 'pending'
-            ? '<button class="btn btn-ok btn-sm" onclick="payDecide(\\'' + p.id + '\\',\\'paid\\')">تم الدفع</button><button class="btn btn-danger btn-sm" onclick="payDecide(\\'' + p.id + '\\',\\'rejected\\')">رفض</button>'
-            : '<span class="chip ' + (p.status === 'paid' ? 'ok' : 'danger') + '">' + esc(p.status) + '</span>')
-          + '</div></div>'
-        ).join('') : 'لا توجد طلبات سحب حالياً.';
+        $('devReqsList').innerHTML = reqs.length ? reqs.map((q) =>
+          '<div class="card"><div class="row" style="justify-content:space-between;">' +
+          '<div><strong>' + window.ekgEsc(q.studio_name) + '</strong> <span class="badge">' + window.ekgEsc(q.status) + '</span>' +
+          '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(q.email) + ' — ' + window.ekgEsc(q.reason) + '</div></div>' +
+          (q.status === 'pending' ? '<div class="row">' +
+            '<button class="btn btn-ok btn-sm" type="button" data-dr="approved" data-id="' + q.id + '">قبول</button>' +
+            '<button class="btn btn-danger btn-sm" type="button" data-dr="rejected" data-id="' + q.id + '">رفض</button></div>' : '') +
+          '</div></div>'
+        ).join('') : '<div class="card empty">لا توجد طلبات مطورين حالياً</div>';
 
-        $('cooldown').value = st.settings.midgame_cooldown_sec || 180;
-        $('maxMb').value = st.settings.max_bundle_mb || 50;
-        $('revShare').value = st.settings.rev_share_percent || 70;
-        $('ecpmMid').value = st.settings.ecpm_midgame_usd || 1.80;
-        $('ecpmRew').value = st.settings.ecpm_rewarded_usd || 3.50;
+        const reps = rp.reports || [];
+        $('reportsList').innerHTML = reps.length ? reps.map((p) =>
+          '<div class="card"><div class="row" style="justify-content:space-between;">' +
+          '<div><strong>' + window.ekgEsc(p.title_ar || p.game_id) + '</strong> <span class="badge badge-danger">' + window.ekgEsc(p.reason) + '</span>' +
+          '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(p.details || 'بدون تفاصيل') + '</div></div>' +
+          (p.status === 'open' ? '<div class="row">' +
+            '<button class="btn btn-ok btn-sm" type="button" data-rep="resolved" data-id="' + p.id + '">تم الحل</button>' +
+            '<button class="btn btn-soft btn-sm" type="button" data-rep="dismissed" data-id="' + p.id + '">تجاهل</button></div>' : '<span class="badge">' + window.ekgEsc(p.status) + '</span>') +
+          '</div></div>'
+        ).join('') : '<div class="card empty">لا توجد بلاغات مفتوحة</div>';
+
+        const pays = po.payouts || [];
+        $('payoutsList').innerHTML = pays.length ? pays.map((p) =>
+          '<div class="card"><div class="row" style="justify-content:space-between;">' +
+          '<div><strong>$' + p.amount_usd + ' — ' + window.ekgEsc(p.display_name) + '</strong>' +
+          '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(p.method) + ' • ' + window.ekgEsc(p.destination) + '</div></div>' +
+          '<div class="row">' +
+          (p.status === 'pending' ? '<button class="btn btn-ok btn-sm" type="button" data-pay="paid" data-id="' + p.id + '">تم الدفع</button>' +
+            '<button class="btn btn-danger btn-sm" type="button" data-pay="rejected" data-id="' + p.id + '">رفض</button>' : '<span class="badge">' + window.ekgEsc(p.status) + '</span>') +
+          '</div></div></div>'
+        ).join('') : '<div class="card empty">لا توجد طلبات سحب حالياً</div>';
+
+        const cfg = st.settings || {};
+        const gamesList = gm.games || [];
+        $('setFeatured').innerHTML = '<option value="">تلقائي (الأكثر لعباً)</option>' +
+          gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
+        $('setFeatured').value = cfg.featured_game_id || '';
+        $('setAnnouncement').value = cfg.announcement_text || '';
+        $('setShare').value = cfg.rev_share_percent || '70';
+        $('setMinPay').value = cfg.min_payout_usd || '10';
+        $('setAds').value = cfg.ads_enabled === 'false' ? 'false' : 'true';
+        $('setMaint').value = cfg.maintenance_mode === '1' ? '1' : '0';
 
         const logs = au.logs || [];
-        $('auditList').innerHTML = logs.length
-          ? logs.slice(0, 8).map(l => '<div style="padding:6px 0;border-bottom:1px solid var(--border)"><strong>' + esc(l.action) + '</strong> • ' + esc(l.target_type) + '</div>').join('')
-          : 'لا توجد سجلات بعد.';
+        $('auditList').innerHTML = logs.length ? logs.map((l) =>
+          '<div style="padding:6px 9px;border-radius:8px;background:var(--surface-2);">' +
+          '<strong>' + window.ekgEsc(l.action) + '</strong> • ' + window.ekgEsc(l.target_type) + '</div>'
+        ).join('') : '<div class="empty">السجل فارغ</div>';
       }
 
-      window.decide = async (versionId, decision) => {
-        let note = '';
-        if (decision === 'changes_requested' || decision === 'rejected') {
-          note = prompt('اكتب ملاحظة للمطور (اختياري):', '') || '';
+      document.addEventListener('click', async (e) => {
+        const prev = e.target.closest('[data-prev]');
+        if (prev) {
+          try {
+            const d = await window.ekgApi('/api/admin/reviews/' + prev.dataset.prev + '/preview');
+            $('admPrevTitle').textContent = (d.titleAr || 'معاينة') + ' (' + (d.versionTag || '') + ')';
+            $('admPrevFrame').src = d.previewUrl;
+            $('admPrevModal').classList.add('open');
+          } catch (err) { window.ekgToast(err.message); }
+          return;
         }
-        try {
-          await window.ekgApi('/api/admin/reviews/' + versionId + '/decision', { method: 'POST', body: { decision, note } });
-          window.ekgToast('تم حفظ القرار');
-          load();
-        } catch (e) { window.ekgToast(e.message); }
-      };
-
-      window.devReqDecide = async (id, status) => {
-        try {
-          await window.ekgApi('/api/admin/developer-requests/' + id, { method: 'PUT', body: { status } });
+        const dec = e.target.closest('[data-dec]');
+        if (dec) {
+          try {
+            await window.ekgApi('/api/admin/reviews/' + dec.dataset.ver + '/decision', {
+              method: 'POST', body: { decision: dec.dataset.dec, note: $('quickNote').value }
+            });
+            $('quickNote').value = '';
+            window.ekgToast('تم تنفيذ القرار');
+            await loadAll();
+          } catch (err) { window.ekgToast(err.message); }
+          return;
+        }
+        const dr = e.target.closest('[data-dr]');
+        if (dr) {
+          await window.ekgApi('/api/admin/developer-requests/' + dr.dataset.id, { method: 'PUT', body: { status: dr.dataset.dr } });
           window.ekgToast('تم تحديث طلب المطور');
-          load();
-        } catch (e) { window.ekgToast(e.message); }
-      };
-      window.payDecide = async (id, status) => {
-        try {
-          await window.ekgApi('/api/admin/payouts/' + id, { method: 'PUT', body: { status } });
-          window.ekgToast('تم تحديث طلب السحب');
-          load();
-        } catch (e) { window.ekgToast(e.message); }
-      };
+          await loadAll();
+          return;
+        }
+        const rp = e.target.closest('[data-rep]');
+        if (rp) {
+          await window.ekgApi('/api/admin/reports/' + rp.dataset.id, { method: 'PUT', body: { status: rp.dataset.rep } });
+          window.ekgToast('تم تحديث البلاغ');
+          await loadAll();
+          return;
+        }
+        const pay = e.target.closest('[data-pay]');
+        if (pay) {
+          await window.ekgApi('/api/admin/payouts/' + pay.dataset.id, { method: 'PUT', body: { status: pay.dataset.pay } });
+          window.ekgToast('تم تحديث حالة الدفع');
+          await loadAll();
+        }
+      });
 
-      $('saveSetBtn').onclick = async () => {
+      $('admPrevClose').addEventListener('click', () => { $('admPrevModal').classList.remove('open'); $('admPrevFrame').src = 'about:blank'; });
+
+      $('settingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
         try {
           await window.ekgApi('/api/admin/settings', {
             method: 'PUT',
             body: {
-              midgame_cooldown_sec: $('cooldown').value,
-              max_bundle_mb: $('maxMb').value,
-              rev_share_percent: $('revShare').value,
-              ecpm_midgame_usd: $('ecpmMid').value,
-              ecpm_rewarded_usd: $('ecpmRew').value
+              featured_game_id: $('setFeatured').value,
+              announcement_text: $('setAnnouncement').value,
+              rev_share_percent: $('setShare').value,
+              min_payout_usd: $('setMinPay').value,
+              ads_enabled: $('setAds').value,
+              maintenance_mode: $('setMaint').value
             }
           });
-          window.ekgToast('تم حفظ الإعدادات');
-        } catch (e) { window.ekgToast(e.message); }
-      };
+          window.ekgToast('تم حفظ إعدادات المنصة');
+        } catch (err) { window.ekgToast(err.message); }
+      });
 
-      load();
+      await loadAll();
     })();
   `;
 
-  return renderLayout({ title: 'لوحة الإدارة', active: 'admin', bodyHtml: body, pageScript: script });
+  return renderLayout({ title: 'لوحة الإدارة', active: 'home', bodyHtml: body, pageScript: script });
 }

@@ -1,124 +1,191 @@
-// src/pages/account.js — Account, XP Level, Achievements, Developer Application Request
+// src/pages/account.js — El-Kafi Games v5 Account (Streaks + Offline Storage Manager + Data Saver + Font Scale + Dev Request)
 import { renderLayout } from '../layout.js';
 
 export function renderAccountPage() {
   const body = `
-    <style>
-      .auth-shell { max-width: 500px; margin: 8px auto 0; }
-      .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--surface-2); padding: 5px; border-radius: 14px; margin-bottom: 16px; }
-      .seg button { border: 0; background: transparent; color: var(--muted); padding: 9px; border-radius: 10px; font-family: inherit; font-weight: 800; font-size: 13px; cursor: pointer; }
-      .seg button.active { background: var(--surface); color: var(--text); }
-      .avatar { width: 60px; height: 60px; border-radius: 18px; background: var(--accent-soft); border: 1px solid var(--border-strong); color: var(--accent); font-size: 24px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
-      .xp-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 8px; }
-      .xp-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .4s var(--spring); }
-    </style>
-
-    <div class="auth-shell reveal d1">
-      <div class="card" id="authCard">
-        <div class="seg">
-          <button id="tabLogin" class="active">تسجيل الدخول</button>
-          <button id="tabRegister">إنشاء حساب</button>
-        </div>
-        <div class="field"><label>البريد الإلكتروني</label><input class="input" id="email" type="email" placeholder="name@example.com" /></div>
-        <div class="field hidden" id="nameWrap"><label>الاسم المعروض</label><input class="input" id="displayName" placeholder="اسمك" /></div>
-        <div class="field"><label>كلمة المرور</label><input class="input" id="password" type="password" placeholder="8 أحرف على الأقل" /></div>
-        <button class="btn btn-primary" style="width:100%" id="submitAuth">دخول</button>
+    <div id="authBox" class="card" style="max-width:460px;margin:16px auto;">
+      <h1 style="font-size:20px;font-weight:900;margin-bottom:4px;">حسابك في الكافي للألعاب</h1>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">سجّل الدخول لحفظ نقاطك، سلاسل اللعب اليومية، والمفضلة.</p>
+      <div class="tabs" style="margin-bottom:12px;">
+        <button class="tab-btn active" type="button" id="mLogin">تسجيل الدخول</button>
+        <button class="tab-btn" type="button" id="mReg">حساب جديد</button>
       </div>
+      <form id="authForm">
+        <div class="field" id="nameWrap" style="display:none;"><label>الاسم المعروض</label><input class="input" id="displayName" maxlength="40" /></div>
+        <div class="field"><label>البريد الإلكتروني</label><input class="input" id="email" type="email" required /></div>
+        <div class="field"><label>كلمة المرور</label><input class="input" id="password" type="password" required minlength="6" /></div>
+        <button class="btn btn-primary" type="submit" style="width:100%;" id="authSubmit">دخول</button>
+      </form>
+    </div>
 
-      <div class="card hidden" id="profileCard">
-        <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
-          <div class="avatar" id="profAvatar">K</div>
+    <div id="profileBox" style="display:none;">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="row" style="justify-content:space-between;">
           <div>
-            <h2 id="profName" style="font-size:18px;font-weight:900"></h2>
-            <div id="profEmail" style="font-size:12.5px;color:var(--muted)"></div>
-            <span class="chip" id="profRole" style="margin-top:4px"></span>
+            <h1 id="pName" style="font-size:21px;font-weight:900;"></h1>
+            <div id="pEmail" style="font-size:13px;color:var(--muted);"></div>
+          </div>
+          <div class="row">
+            <span class="badge badge-gold" id="pRole">لاعب</span>
+            <button class="btn btn-danger btn-sm" type="button" id="logoutBtn">خروج</button>
           </div>
         </div>
-        <div style="margin-bottom:16px">
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span id="lvlLbl">المستوى 1</span><span id="xpLbl">0 XP</span></div>
-          <div class="xp-track"><div class="xp-fill" id="xpFill" style="width:0%"></div></div>
-        </div>
-        <div id="badgesWrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px"></div>
+      </div>
 
-        <div id="devReqBox" class="hidden" style="border-top:1px solid var(--border);padding-top:14px;margin-top:10px">
-          <h3 style="font-size:15px;font-weight:800;margin-bottom:8px">طلب الانضمام كمطور ألعاب</h3>
-          <div class="field"><label>اسم الاستوديو / المطور</label><input class="input" id="reqStudio" placeholder="مثال: Studio El-Kafi" /></div>
-          <div class="field"><label>رابط أعمالك (اختياري)</label><input class="input" id="reqPort" placeholder="https://github.com/..." /></div>
-          <div class="field"><label>نبذة عن الألعاب التي ستنشرها</label><textarea id="reqReason" rows="2" placeholder="ألعاب HTML5 خفيفة..."></textarea></div>
-          <button class="btn btn-primary" style="width:100%" id="sendDevReq">إرسال طلب المطور للإدارة</button>
-          <div id="devReqStatus" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
-        </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val" id="kLvl">1</div><div class="kpi-lbl">المستوى</div></div>
+        <div class="kpi"><div class="kpi-val" id="kXp">0</div><div class="kpi-lbl">نقاط الخبرة (XP)</div></div>
+        <div class="kpi"><div class="kpi-val" id="kStreak">0</div><div class="kpi-lbl">سلسلة اللعب (أيام)</div></div>
+        <div class="kpi"><div class="kpi-val" id="kSessions">0</div><div class="kpi-lbl">إجمالي الجلسات</div></div>
+      </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px">
-          <a class="btn hidden" id="goDev" href="/dev">فتح لوحة المطور</a>
-          <button class="btn btn-danger" id="logoutBtn">تسجيل الخروج</button>
-        </div>
+      <div class="grid-2">
+        <section class="card" id="devReqCard">
+          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:8px;">طلب صلاحية مطور</h2>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">ارفع ألعابك HTML5 واحصل على أرباحك عبر بنكيلي أو سداد أو مصرفي.</p>
+          <form id="devReqForm">
+            <div class="field"><label>اسم الاستوديو / المطور</label><input class="input" id="drStudio" required /></div>
+            <div class="field"><label>رابط أعمالك (اختياري)</label><input class="input" id="drUrl" type="url" placeholder="https://" /></div>
+            <div class="field"><label>لماذا تريد النشر؟</label><textarea class="textarea" id="drReason" required></textarea></div>
+            <button class="btn btn-primary btn-sm" type="submit">إرسال الطلب للمراجعة</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">الشارات وإعدادات التجربة</h2>
+          <div class="row" id="badgesWrap" style="margin-bottom:14px;"></div>
+
+          <div class="field">
+            <label>حجم الخط (الوصولية)</label>
+            <select class="select" id="fontScaleSel">
+              <option value="md">طبيعي</option>
+              <option value="lg">كبير</option>
+              <option value="xl">أكبر</option>
+            </select>
+          </div>
+          <div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);">
+            <div>
+              <strong style="font-size:13px;">وضع توفير البيانات والحركة</strong>
+              <div style="font-size:11.5px;color:var(--muted);">يوقف الحركات الخلفية لتسريع الهاتف</div>
+            </div>
+            <button class="btn btn-soft btn-sm" type="button" id="saverToggleBtn">تفعيل</button>
+          </div>
+          <div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);">
+            <div>
+              <strong style="font-size:13px;">التخزين أوفلاين (<span id="offlineCount">0</span> لعبة)</strong>
+              <div style="font-size:11.5px;color:var(--muted);">قائمة اللعب لاحقاً: <span id="watchCount">0</span> لعبة</div>
+            </div>
+            <button class="btn btn-danger btn-sm" type="button" id="clearOfflineBtn">مسح الذاكرة</button>
+          </div>
+        </section>
       </div>
     </div>
   `;
 
   const script = `
     (async function () {
-      let mode = 'login';
       const $ = (id) => document.getElementById(id);
-
+      let mode = 'login';
       function setMode(next) {
         mode = next;
-        $('tabLogin').classList.toggle('active', mode === 'login');
-        $('tabRegister').classList.toggle('active', mode === 'register');
-        $('nameWrap').classList.toggle('hidden', mode === 'login');
-        $('submitAuth').textContent = mode === 'login' ? 'دخول' : 'إنشاء الحساب';
+        $('mLogin').classList.toggle('active', mode === 'login');
+        $('mReg').classList.toggle('active', mode === 'register');
+        $('nameWrap').style.display = mode === 'register' ? 'block' : 'none';
+        $('authSubmit').textContent = mode === 'login' ? 'دخول' : 'إنشاء الحساب';
       }
-      $('tabLogin').onclick = () => setMode('login');
-      $('tabRegister').onclick = () => setMode('register');
+      $('mLogin').addEventListener('click', () => setMode('login'));
+      $('mReg').addEventListener('click', () => setMode('register'));
 
-      $('submitAuth').onclick = async () => {
+      $('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
         try {
           const body = { email: $('email').value, password: $('password').value };
-          if (mode === 'register') body.displayName = $('displayName').value;
-          const d = await window.ekgApi(mode === 'login' ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
-          window.ekgToast('تم تسجيل الدخول بنجاح');
-          location.href = d.user.role === 'dev' ? '/dev' : '/home';
-        } catch (e) { window.ekgToast(e.message); }
-      };
-
-      $('sendDevReq').onclick = async () => {
-        try {
-          await window.ekgApi('/api/account/developer-request', {
-            method: 'POST',
-            body: { studioName: $('reqStudio').value, portfolioUrl: $('reqPort').value, reason: $('reqReason').value }
-          });
-          window.ekgToast('تم إرسال طلب المطور للمراجعة');
-          $('devReqStatus').textContent = 'حالة طلبك: قيد المراجعة من الإدارة.';
-        } catch (e) { window.ekgToast(e.message); }
-      };
-
-      $('logoutBtn').onclick = async () => {
-        await window.ekgApi('/api/auth/logout', { method: 'POST' });
-        location.href = '/home';
-      };
+          if (mode === 'register') body.displayName = $('displayName').value || 'لاعب';
+          await window.ekgApi(mode === 'login' ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
+          location.reload();
+        } catch (err) { window.ekgToast(err.message); }
+      });
 
       const u = await window.ekgAuthReady;
       if (!u) return;
-      $('authCard').classList.add('hidden');
-      $('profileCard').classList.remove('hidden');
-      $('profName').textContent = u.displayName;
-      $('profEmail').textContent = u.email;
-      $('profAvatar').textContent = (u.displayName || 'K').trim().slice(0, 1).toUpperCase();
-      $('profRole').textContent = u.isAdmin ? 'الإدارة' : (u.role === 'dev' ? 'مطور معتمد' : 'لاعب');
+
+      $('authBox').style.display = 'none';
+      $('profileBox').style.display = 'block';
+      $('pName').textContent = u.display_name || 'لاعب';
+      $('pEmail').textContent = u.email;
+      const roleMap = { admin: 'مدير', dev: 'مطور معتمد', player: 'لاعب' };
+      $('pRole').textContent = roleMap[u.role] || 'لاعب';
+      if (u.role === 'dev' || u.role === 'admin') $('devReqCard').style.display = 'none';
+
       const xp = u.xp || 0;
-      const lvl = Math.floor(xp / 100) + 1;
-      $('lvlLbl').textContent = 'المستوى ' + lvl;
-      $('xpLbl').textContent = xp + ' XP';
-      $('xpFill').style.width = (xp % 100) + '%';
-      $('goDev').classList.toggle('hidden', u.role !== 'dev' && !u.isAdmin);
-      $('devReqBox').classList.toggle('hidden', u.role !== 'player');
+      $('kXp').textContent = xp;
+      $('kLvl').textContent = Math.floor(xp / 100) + 1;
 
       const badges = [];
-      if (xp >= 10) badges.push('لاعب نشط');
-      if (u.role === 'dev' || u.isAdmin) badges.push('مطور معتمد');
-      if (u.isAdmin) badges.push('مدير المنصة');
-      $('badgesWrap').innerHTML = badges.map(b => '<span class="chip ok">' + b + '</span>').join('');
+      if (xp >= 10) badges.push('بداية قوية');
+      if (xp >= 100) badges.push('لاعب نشط');
+      if (u.role === 'dev' || u.role === 'admin') badges.push('صانع ألعاب');
+      $('badgesWrap').innerHTML = (badges.length ? badges : ['لاعب جديد']).map((b) => '<span class="badge badge-gold">' + b + '</span>').join('');
+
+      window.ekgApi('/api/account/stats').then((st) => {
+        $('kStreak').textContent = st.streak || 0;
+        $('kSessions').textContent = st.totalSessions || 0;
+        if ((st.current_streak || st.streak || 0) >= 3) {
+          $('badgesWrap').innerHTML += '<span class="badge badge-ok">مثابر ' + st.streak + ' أيام</span>';
+        }
+      }).catch(() => {});
+
+      // Preferences: Font Scale, Data Saver, Offline Cache
+      const fs = $('fontScaleSel');
+      fs.value = localStorage.getItem('ekg_font_scale') || 'md';
+      fs.addEventListener('change', () => {
+        localStorage.setItem('ekg_font_scale', fs.value);
+        document.documentElement.dataset.font = fs.value;
+        window.ekgToast('تم تحديث حجم الخط');
+      });
+
+      const svBtn = $('saverToggleBtn');
+      function syncSaver() {
+        const on = localStorage.getItem('ekg_saver') === '1';
+        svBtn.textContent = on ? 'مُفعّل (إيقاف)' : 'تفعيل';
+        svBtn.className = 'btn btn-sm ' + (on ? 'btn-ok' : 'btn-soft');
+      }
+      syncSaver();
+      svBtn.addEventListener('click', () => {
+        const next = localStorage.getItem('ekg_saver') === '1' ? '0' : '1';
+        localStorage.setItem('ekg_saver', next);
+        if (next === '1') document.documentElement.dataset.saver = '1';
+        else delete document.documentElement.dataset.saver;
+        syncSaver();
+      });
+
+      const off = JSON.parse(localStorage.getItem('ekg_offline_games') || '[]');
+      const wl = JSON.parse(localStorage.getItem('ekg_watchlist') || '[]');
+      $('offlineCount').textContent = off.length;
+      $('watchCount').textContent = wl.length;
+      $('clearOfflineBtn').addEventListener('click', async () => {
+        if ('caches' in window) await caches.delete('ekg-offline-v1').catch(() => {});
+        localStorage.removeItem('ekg_offline_games');
+        $('offlineCount').textContent = '0';
+        window.ekgToast('تم مسح الذاكرة المؤقتة أوفلاين');
+      });
+
+      $('logoutBtn').addEventListener('click', async () => {
+        await window.ekgApi('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        location.reload();
+      });
+
+      $('devReqForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.ekgApi('/api/account/developer-request', {
+            method: 'POST',
+            body: { studioName: $('drStudio').value, portfolioUrl: $('drUrl').value, reason: $('drReason').value }
+          });
+          $('devReqForm').reset();
+          window.ekgToast('تم إرسال طلب المطور للمراجعة');
+        } catch (err) { window.ekgToast(err.message); }
+      });
     })();
   `;
 
