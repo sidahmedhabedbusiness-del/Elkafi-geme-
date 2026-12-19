@@ -188,6 +188,7 @@ export function renderDevPage() {
       let earningsData = null;
       let compressedCoverBlob = null;
       let lastCreatedGameId = '';
+      let lastVersionId = '';
 
       function switchTab(name) {
         document.querySelectorAll('#devTabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -400,13 +401,14 @@ export function renderDevPage() {
         $('uploadMsg').textContent = 'جاري حفظ بيانات اللعبة...';
         try {
           let gid = $('editGameId').value || lastCreatedGameId;
-          const meta = { titleAr: $('gTitleAr').value, titleEn: $('gTitleEn').value, category: $('gCat').value, descriptionAr: $('gDesc').value };
+          const tAr = $('gTitleAr').value.trim(); const tEn = ($('gTitleEn').value.trim() || tAr); const slug = tEn.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || ('game-' + Date.now().toString(36)); const meta = { titleAr: tAr, titleEn: tEn, slug, category: $('gCat').value, descriptionAr: $('gDesc').value, versionTag: $('gVer').value || '1.0.0' };
           if (gid) {
             await window.ekgApi('/api/dev/games/' + gid, { method: 'PUT', body: meta });
           } else {
             const c = await window.ekgApi('/api/dev/games', { method: 'POST', body: meta });
             gid = c.gameId;
             lastCreatedGameId = gid;
+            lastVersionId = c.versionId || '';
             $('editGameId').value = gid;
           }
           $('uploadBar').style.width = '40%';
@@ -415,8 +417,8 @@ export function renderDevPage() {
             $('uploadMsg').textContent = 'جاري رفع صورة الغلاف...';
             const fd = new FormData();
             fd.append('gameId', gid);
-            if (compressedCoverBlob) fd.append('cover', compressedCoverBlob, 'cover.webp');
-            else fd.append('cover', new Blob([await coverFile.arrayBuffer()], { type: coverFile.type || 'image/png' }), coverFile.name);
+            if (compressedCoverBlob) fd.append('file', compressedCoverBlob, 'cover.webp');
+            else fd.append('file', new Blob([await coverFile.arrayBuffer()], { type: coverFile.type || 'image/png' }), coverFile.name);
             await uploadFormWithRetry('/api/dev/upload/cover', fd);
           }
           $('uploadBar').style.width = '65%';
@@ -427,6 +429,7 @@ export function renderDevPage() {
             $('uploadMsg').textContent = 'رفع ملف ' + (i + 1) + '/' + files.length + ': ' + f.name;
             const fd = new FormData();
             fd.append('gameId', gid);
+            if (lastVersionId) fd.append('versionId', lastVersionId);
             fd.append('versionTag', verTag);
             fd.append('file', new Blob([await f.arrayBuffer()], { type: f.type || 'application/octet-stream' }), f.name);
             await uploadFormWithRetry('/api/dev/upload/game-file', fd);
