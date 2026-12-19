@@ -103,9 +103,19 @@ async function handlePlayOrigin(url, env) {
   if (!match) return new Response('Not found', { status: 404 });
   const [, gameId, versionId, rawFile] = match;
   const filePath = rawFile && !rawFile.includes('..') ? rawFile : 'index.html';
-  const obj = await env.GAMES_BUCKET.get(`games/${gameId}/${versionId}/${filePath}`);
-  if (!obj) return new Response('Asset not found', { status: 404 });
-  const ext = (filePath.split('.').pop() || '').toLowerCase();
+  const prefix = `games/${gameId}/${versionId}/`;
+  let resolvedPath = filePath;
+  let obj = await env.GAMES_BUCKET.get(`${prefix}${resolvedPath}`);
+  if (!obj && (resolvedPath === 'index.html' || !resolvedPath)) {
+    const listed = await env.GAMES_BUCKET.list({ prefix, limit: 50 });
+    const htmlObj = (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('.html'));
+    if (htmlObj) {
+      resolvedPath = htmlObj.key.slice(prefix.length);
+      obj = await env.GAMES_BUCKET.get(htmlObj.key);
+    }
+  }
+  if (!obj) return new Response(`Asset not found: ${resolvedPath}`, { status: 404 });
+  const ext = (resolvedPath.split('.').pop() || '').toLowerCase();
   return new Response(obj.body, {
     headers: {
       'Content-Type': MIME[ext] || 'application/octet-stream',
@@ -271,7 +281,7 @@ export default {
       if (u.role !== 'dev' && u.role !== 'admin') return err('forbidden', 'هذا القسم للمطورين فقط', 403);
 
       if (path === '/api/dev/games' && method === 'GET') {
-        const { results } = await env.DB.prepare('SELECT * FROM games WHERE developer_id = ? ORDER BY updated_at DESC').bind(u.id).all();
+        const { results } = await env.DB.prepare('SELECT g.*, (SELECT gr.feedback_note FROM game_reviews gr WHERE gr.game_id = g.id ORDER BY gr.reviewed_at DESC LIMIT 1) AS last_feedback, (SELECT gv.id FROM game_versions gv WHERE gv.game_id = g.id ORDER BY gv.created_at DESC LIMIT 1) AS latest_version_id FROM games g WHERE g.developer_id = ? ORDER BY g.updated_at DESC').bind(u.id).all();
         return json({ games: results });
       }
 
@@ -326,8 +336,50 @@ export default {
         const buf = await file.arrayBuffer();
         await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/${safeName}`, buf, { httpMetadata: { contentType: MIME[ext] } });
         const addKb = Math.max(1, Math.round(buf.byteLength / 1024));
-        await env.DB.prepare('UPDATE game_versions SET bundle_size_kb = bundle_size_kb + ? WHERE id = ?').bind(addKb, versionId).run();
+        if (ext === 'html') {
+          await env.DB.prepare('UPDATE game_versions SET bundle_size_kb = bundle_size_kb + ?, entry_file = ? WHERE id = ?').bind(addKb, safeName, versionId).run();
+          if (safeName.toLowerCase() !== 'index.html') {
+            await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/index.html`, buf, { httpMetadata: { contentType: MIME.html } });
+          }
+        } else {
+          await env.DB.prepare('UPDATE game_versions SET bundle_size_kb = bundle_size_kb + ? WHERE id = ?').bind(addKb, versionId).run();
+        }
         return json({ ok: true, fileName: safeName, sizeKb: addKb });
+      }
+
+      const devEdit = path.match(/^\/api\/dev\/games\/([^/]+)$/);
+      if (devEdit && method === 'PUT') {
+        const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(devEdit[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const b = await readJson(req);
+        if (!b?.titleAr || !b?.titleEn) return err('invalid_input', 'الاسم بالعربية والإنجليزية مطلوب', 400);
+        await env.DB.prepare(
+          `UPDATE games SET title_ar = ?, title_en = ?, description_ar = ?, description_en = ?, category = ?, orientation = ?, updated_at = ? WHERE id = ?`
+        ).bind(String(b.titleAr).trim(), String(b.titleEn).trim(), String(b.descriptionAr || ''), String(b.descriptionEn || ''), b.category || 'arcade', b.orientation || 'any', nowSec(), g.id).run();
+        return json({ ok: true });
+      }
+
+      if (devEdit && method === 'DELETE') {
+        const g = await env.DB.prepare('SELECT id, developer_id, status FROM games WHERE id = ?').bind(devEdit[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        if (g.status === 'live' && u.role !== 'admin') return err('cannot_delete_live', 'لا يمكن حذف لعبة منشورة، اطلب إيقافها من الإدارة', 409);
+        await env.DB.prepare('DELETE FROM games WHERE id = ?').bind(g.id).run();
+        return json({ ok: true });
+      }
+
+      const devPrev = path.match(/^\/api\/dev\/games\/([^/]+)\/preview$/);
+      if (devPrev && method === 'GET') {
+        const g = await env.DB.prepare('SELECT id, title_ar, developer_id FROM games WHERE id = ?').bind(devPrev[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const v = await env.DB.prepare('SELECT id, version_tag FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(g.id).first();
+        if (!v) return err('no_version', 'لم يتم رفع أي نسخة لهذه اللعبة بعد', 404);
+        const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
+        const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+        return json({
+          titleAr: g.title_ar,
+          versionTag: v.version_tag,
+          previewUrl: `${playOrigin}/g/${g.id}/${v.id}/index.html?portal=${encodeURIComponent(portalOrigin)}&mode=sandbox&gid=${g.id}&vid=${v.id}`
+        });
       }
 
       const sub = path.match(/^\/api\/dev\/games\/([^/]+)\/submit$/);
@@ -411,11 +463,26 @@ export default {
 
       if (path === '/api/admin/reviews' && method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT v.id AS version_id, v.version_tag, v.bundle_size_kb, v.submitted_at, g.title_ar, g.description_ar, g.thumbnail_url, u.email AS developer_email
+          `SELECT v.id AS version_id, v.game_id, v.version_tag, v.bundle_size_kb, v.submitted_at, g.title_ar, g.description_ar, g.thumbnail_url, u.email AS developer_email
            FROM game_versions v JOIN games g ON g.id = v.game_id JOIN users u ON u.id = g.developer_id
            WHERE v.status = 'pending_review' ORDER BY v.submitted_at ASC`
         ).all();
         return json({ reviews: results });
+      }
+
+      const admPrev = path.match(/^\/api\/admin\/reviews\/([^/]+)\/preview$/);
+      if (admPrev && method === 'GET') {
+        const row = await env.DB.prepare(
+          `SELECT v.id AS version_id, v.game_id, v.version_tag, g.title_ar FROM game_versions v JOIN games g ON g.id = v.game_id WHERE v.id = ? LIMIT 1`
+        ).bind(admPrev[1]).first();
+        if (!row) return err('not_found', 'النسخة غير موجودة', 404);
+        const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
+        const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+        return json({
+          titleAr: row.title_ar,
+          versionTag: row.version_tag,
+          previewUrl: `${playOrigin}/g/${row.game_id}/${row.version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&mode=sandbox&gid=${row.game_id}&vid=${row.version_id}`
+        });
       }
 
       const dm = path.match(/^\/api\/admin\/reviews\/([^/]+)\/decision$/);
