@@ -1,4 +1,4 @@
-name = "elkafi-game"
+name = "elkafi-geme"
 main = "src/worker.js"
 compatibility_date = "2025-12-01"
 workers_dev = false
@@ -11,15 +11,15 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "elkafi-games-db"
-database_id = "a87249e8-2dd1-4fac-a550-84b91825660a"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
 [[r2_buckets]]
 binding = "GAMES_BUCKET"
-bucket_name = "elkafi-games"
+bucket_name = "elkafi-geme"
 
 [[kv_namespaces]]
 binding = "CACHE"
-id = "09540514ce054cd79d0fff5385ae4e97"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 
 [vars]
 PORTAL_ORIGIN = "https://games.elkafi.app"
