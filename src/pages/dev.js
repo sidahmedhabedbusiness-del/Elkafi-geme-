@@ -119,6 +119,13 @@ export function renderDevPage() {
         <div id="payoutHistory" style="margin-top:16px;font-size:12px;color:var(--muted)"></div>
       </section>
     </div>
+    <div class="hidden" id="devPrevModal" style="position:fixed;inset:0;z-index:90;background:#050608;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--border)">
+        <strong id="devPrevTitle">معاينة اللعبة</strong>
+        <button class="btn btn-danger btn-sm" id="devPrevClose">إغلاق</button>
+      </div>
+      <iframe id="devPrevFrame" style="flex:1;width:100%;border:0;background:#000" allow="fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+    </div>
   `;
 
   const script = `
@@ -133,6 +140,7 @@ export function renderDevPage() {
 
       let lastCreatedGameId = '';
       let lastCreatedVersionId = '';
+      let devGamesCache = [];
 
       function esc(s) {
         return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -146,7 +154,21 @@ export function renderDevPage() {
         if (name === 'earnings') loadEarnings();
       }
       document.querySelectorAll('.sub-tab').forEach((b) => b.onclick = () => showPane(b.dataset.pane));
-      $('jumpCreate').onclick = () => showPane('create');
+      $('jumpCreate').onclick = () => {
+        lastCreatedGameId = '';
+        lastCreatedVersionId = '';
+        $('tAr').value = ''; $('tEn').value = ''; $('slug').value = '';
+        $('descAr').value = ''; $('descEn').value = '';
+        $('slug').disabled = false;
+        $('coverPreview').classList.add('hidden');
+        $('coverName').textContent = 'لم يتم اختيار صورة';
+        $('gameFileName').textContent = 'يدعم الرفع المتعدد من الهاتف';
+        $('uploadHint').textContent = '';
+        $('uploadProg').style.width = '0%';
+        $('submitAfterUpload').classList.add('hidden');
+        showPane('create');
+      };
+      $('devPrevClose').onclick = () => { $('devPrevFrame').src = 'about:blank'; $('devPrevModal').classList.add('hidden'); };
 
       $('tEn').oninput = function () {
         if (!$('slug').dataset.touched) {
@@ -183,6 +205,7 @@ export function renderDevPage() {
       async function loadGames() {
         const d = await window.ekgApi('/api/dev/games');
         const list = d.games || [];
+        devGamesCache = list;
         $('devKpis').innerHTML =
           '<div class="kpi"><div class="val">' + list.length + '</div><div class="lbl">إجمالي الألعاب</div></div>' +
           '<div class="kpi"><div class="val">' + list.filter(g => g.status === 'live').length + '</div><div class="lbl">منشورة</div></div>' +
@@ -195,9 +218,14 @@ export function renderDevPage() {
             + '<div style="display:flex;align-items:center;gap:12px">' + img
             + '<div><strong>' + esc(g.title_ar) + '</strong> <span class="chip ' + st[1] + '">' + st[0] + '</span>'
             + '<div style="font-size:12px;color:var(--muted)">' + esc(g.slug) + ' • ' + (g.plays_count || 0) + ' جلسة</div></div></div>'
-            + '<div style="display:flex;gap:6px">'
-            + '<button class="btn btn-sm" onclick="submitReview(\\'' + g.id + '\\')">إرسال للمراجعة</button>'
-            + '</div></div>';
+            + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
+            + '<button class="btn btn-sm" onclick="editGame(\\'' + g.id + '\\')">تعديل</button>'
+            + '<button class="btn btn-sm" onclick="previewDevGame(\\'' + g.id + '\\')">تجربة</button>'
+            + '<button class="btn btn-primary btn-sm" onclick="submitReview(\\'' + g.id + '\\')">إرسال</button>'
+            + (g.status !== 'live' ? '<button class="btn btn-danger btn-sm" onclick="deleteGame(\\'' + g.id + '\\')">حذف</button>' : '')
+            + '</div>'
+            + (g.last_feedback ? '<div style="width:100%;font-size:12px;color:var(--warn);margin-top:6px">ملاحظة الإدارة: ' + esc(g.last_feedback) + '</div>' : '')
+            + '</div>';
         }).join('') : 'لا توجد لديك ألعاب بعد.';
       }
 
@@ -240,6 +268,20 @@ export function renderDevPage() {
             });
             lastCreatedGameId = created.gameId;
             lastCreatedVersionId = created.versionId;
+          } else {
+            $('uploadHint').textContent = 'جاري تحديث بيانات اللعبة...';
+            $('uploadProg').style.width = '15%';
+            await window.ekgApi('/api/dev/games/' + lastCreatedGameId, {
+              method: 'PUT',
+              body: {
+                titleAr: $('tAr').value,
+                titleEn: $('tEn').value,
+                category: $('cat').value,
+                orientation: $('orient').value,
+                descriptionAr: $('descAr').value,
+                descriptionEn: $('descEn').value
+              }
+            });
           }
 
           const cover = $('coverFile').files[0];
@@ -286,6 +328,44 @@ export function renderDevPage() {
       };
 
       $('submitAfterUpload').onclick = () => window.submitReview(lastCreatedGameId, lastCreatedVersionId);
+
+      window.editGame = (id) => {
+        const g = devGamesCache.find(x => x.id === id);
+        if (!g) return;
+        lastCreatedGameId = g.id;
+        lastCreatedVersionId = g.latest_version_id || '';
+        $('tAr').value = g.title_ar || '';
+        $('tEn').value = g.title_en || '';
+        $('slug').value = g.slug || '';
+        $('slug').disabled = true;
+        $('cat').value = g.category || 'arcade';
+        $('orient').value = g.orientation || 'any';
+        $('descAr').value = g.description_ar || '';
+        $('descEn').value = g.description_en || '';
+        if (g.thumbnail_url) { $('coverPreview').src = g.thumbnail_url; $('coverPreview').classList.remove('hidden'); }
+        else { $('coverPreview').classList.add('hidden'); }
+        $('uploadHint').textContent = 'وضع التعديل: احفظ التغييرات أو ارفع صوراً وملفات جديدة.';
+        $('submitAfterUpload').classList.remove('hidden');
+        showPane('create');
+      };
+
+      window.previewDevGame = async (id) => {
+        try {
+          const d = await window.ekgApi('/api/dev/games/' + id + '/preview');
+          $('devPrevTitle').textContent = d.titleAr + ' (v' + d.versionTag + ')';
+          $('devPrevFrame').src = d.previewUrl;
+          $('devPrevModal').classList.remove('hidden');
+        } catch (e) { window.ekgToast(e.message); }
+      };
+
+      window.deleteGame = async (id) => {
+        if (!confirm('هل تريد حذف هذه اللعبة نهائياً؟')) return;
+        try {
+          await window.ekgApi('/api/dev/games/' + id, { method: 'DELETE' });
+          window.ekgToast('تم حذف اللعبة');
+          loadGames();
+        } catch (e) { window.ekgToast(e.message); }
+      };
 
       window.submitReview = async (id, vid) => {
         try {

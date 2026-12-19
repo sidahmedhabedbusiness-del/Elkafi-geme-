@@ -1,8 +1,20 @@
-// src/pages/admin.js — Locked Admin Panel (Reviews, Payouts, Revenue, Settings, Audit)
+// src/pages/admin.js — Locked Admin Panel (Sandbox Preview, Reviews, Payouts, Revenue, Audit)
 import { renderLayout } from '../layout.js';
 
 export function renderAdminPage() {
   const body = `
+    <style>
+      .preview-modal {
+        position: fixed; inset: 0; z-index: 90; background: #050608;
+        display: flex; flex-direction: column;
+      }
+      .preview-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      }
+      .preview-frame { flex: 1; width: 100%; border: 0; background: #000; }
+    </style>
+
     <div id="adminLock" class="card reveal d1 hidden" style="max-width:520px;margin:20px auto;text-align:center">
       <h2 style="font-size:19px;font-weight:900;margin-bottom:8px">لوحة الإدارة مقفلة</h2>
       <p style="color:var(--muted);font-size:14px;margin-bottom:16px">الوصول مقتصر على البريد الإلكتروني المعتمد في متغير <code>ADMIN_EMAIL</code> السري على السيرفر.</p>
@@ -39,6 +51,17 @@ export function renderAdminPage() {
         </section>
       </div>
     </div>
+
+    <div class="preview-modal hidden" id="previewModal">
+      <div class="preview-bar">
+        <div><strong id="prevTitle">معاينة Sandbox</strong> <span class="chip warn">وضع الاختبار</span></div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" id="prevFsBtn">ملء الشاشة</button>
+          <button class="btn btn-danger btn-sm" id="prevCloseBtn">إغلاق</button>
+        </div>
+      </div>
+      <iframe class="preview-frame" id="prevFrame" allow="fullscreen; autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
+    </div>
   `;
 
   const script = `
@@ -54,6 +77,23 @@ export function renderAdminPage() {
       function esc(s) {
         return String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       }
+
+      $('prevCloseBtn').onclick = () => {
+        $('prevFrame').src = 'about:blank';
+        $('previewModal').classList.add('hidden');
+      };
+      $('prevFsBtn').onclick = () => {
+        if ($('prevFrame').requestFullscreen) $('prevFrame').requestFullscreen();
+      };
+
+      window.tryGame = async (versionId) => {
+        try {
+          const d = await window.ekgApi('/api/admin/reviews/' + versionId + '/preview');
+          $('prevTitle').textContent = d.titleAr + ' (v' + d.versionTag + ')';
+          $('prevFrame').src = d.previewUrl;
+          $('previewModal').classList.remove('hidden');
+        } catch (e) { window.ekgToast(e.message); }
+      };
 
       async function load() {
         const [ov, rv, po, st, au] = await Promise.all([
@@ -71,18 +111,19 @@ export function renderAdminPage() {
 
         const reviews = rv.reviews || [];
         $('reviewsList').innerHTML = reviews.length ? reviews.map(r =>
-          '<div style="padding:12px 0;border-bottom:1px solid var(--border)">'
+          '<div style="padding:14px 0;border-bottom:1px solid var(--border)">'
           + '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">'
           + '<div style="display:flex;align-items:center;gap:10px">'
-          + (r.thumbnail_url ? '<img src="' + esc(r.thumbnail_url) + '" style="width:48px;height:48px;border-radius:10px;object-fit:cover" alt="">' : '')
+          + (r.thumbnail_url ? '<img src="' + esc(r.thumbnail_url) + '" style="width:52px;height:52px;border-radius:12px;object-fit:cover" alt="">' : '')
           + '<div><strong>' + esc(r.title_ar) + '</strong> <span class="chip warn">v' + esc(r.version_tag) + '</span>'
           + '<div style="font-size:12px;color:var(--muted)">' + esc(r.developer_email) + ' • ' + (r.bundle_size_kb || 0) + ' KB</div></div></div>'
-          + '<div style="display:flex;gap:6px">'
+          + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
+          + '<button class="btn btn-primary btn-sm" onclick="tryGame(\\'' + r.version_id + '\\')">تجربة اللعبة</button>'
           + '<button class="btn btn-ok btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'approved\\')">نشر</button>'
           + '<button class="btn btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'changes_requested\\')">تعديل</button>'
           + '<button class="btn btn-danger btn-sm" onclick="decide(\\'' + r.version_id + '\\',\\'rejected\\')">رفض</button>'
           + '</div></div>'
-          + (r.description_ar ? '<div style="font-size:12px;color:var(--muted);margin-top:6px">' + esc(r.description_ar) + '</div>' : '')
+          + (r.description_ar ? '<div style="font-size:12px;color:var(--muted);margin-top:8px">' + esc(r.description_ar) + '</div>' : '')
           + '</div>'
         ).join('') : 'لا توجد ألعاب بانتظار المراجعة حالياً.';
 
@@ -110,8 +151,12 @@ export function renderAdminPage() {
       }
 
       window.decide = async (versionId, decision) => {
+        let note = '';
+        if (decision === 'changes_requested' || decision === 'rejected') {
+          note = prompt('اكتب ملاحظة للمطور (اختياري):', '') || '';
+        }
         try {
-          await window.ekgApi('/api/admin/reviews/' + versionId + '/decision', { method: 'POST', body: { decision } });
+          await window.ekgApi('/api/admin/reviews/' + versionId + '/decision', { method: 'POST', body: { decision, note } });
           window.ekgToast('تم حفظ القرار');
           load();
         } catch (e) { window.ekgToast(e.message); }
