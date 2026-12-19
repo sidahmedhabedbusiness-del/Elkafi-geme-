@@ -1,10 +1,11 @@
-/* El-Kafi Games Platform Worker v4 — Hidden Admin + Gzip Compression + Chat + Dev Requests + Ratings + Favorites */
+/* El-Kafi Games Platform Worker v5 — 45 Zero-Cost Features + PWA + SEO + Reports + Telemetry + Streaks + Redesigned Ops */
 import { renderHomePage } from './pages/home.js';
 import { renderChatPage } from './pages/chat.js';
 import { renderAccountPage } from './pages/account.js';
 import { renderPlayPage } from './pages/play.js';
 import { renderDevPage } from './pages/dev.js';
 import { renderAdminPage } from './pages/admin.js';
+import { PLAY_SDK_JS } from './sdk-bundle.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -72,7 +73,14 @@ const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
 const err = (code, message, status = 400) => json({ error: { code, message } }, status);
 const html = (content, status = 200) => new Response(content, {
-  status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'SAMEORIGIN', 'X-Content-Type-Options': 'nosniff' }
+  status,
+  headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+  }
 });
 
 async function readJson(req) { try { return await req.json(); } catch { return null; } }
@@ -156,7 +164,100 @@ export default {
       return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=604800' } });
     }
 
-    if (path === '/api/health') {
+    // OFFICIAL PLAY SDK v2.0 (Served directly at /play-sdk.js on both portal & play origins)
+    if (path === '/play-sdk.js' && method === 'GET') {
+      return new Response(PLAY_SDK_JS, {
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600'
+        }
+      });
+    }
+
+        // V5 PWA MANIFEST
+    if (path === '/manifest.webmanifest' && method === 'GET') {
+      return new Response(JSON.stringify({
+        name: 'الكافي للألعاب',
+        short_name: 'الكافي',
+        description: 'منصة ألعاب HTML5 سريعة وخفيفة تعمل على الهاتف والكمبيوتر',
+        start_url: '/',
+        display: 'standalone',
+        background_color: '#07090e',
+        theme_color: '#d4a853',
+        dir: 'rtl',
+        lang: 'ar',
+        icons: [
+          {
+            src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%2307090e'/%3E%3Crect x='14' y='14' width='164' height='164' rx='30' fill='none' stroke='%23d4a853' stroke-width='8'/%3E%3Ctext x='96' y='124' font-size='92' text-anchor='middle' fill='%23d4a853' font-family='sans-serif' font-weight='bold'%3EK%3C/text%3E%3C/svg%3E",
+            sizes: '192x192',
+            type: 'image/svg+xml'
+          }
+        ]
+      }), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    }
+
+    // V5 SERVICE WORKER (Shell + per-game offline cache)
+    if (path === '/sw.js' && method === 'GET') {
+      const sw = `
+const SHELL = 'ekg-shell-v5';
+const OFFLINE = 'ekg-offline-v1';
+self.addEventListener('install', (e) => { self.skipWaiting(); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== OFFLINE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const u = new URL(req.url);
+  if (u.pathname.startsWith('/api/')) return;
+  e.respondWith(
+    fetch(req).then((res) => {
+      if (res && res.ok && u.origin === self.location.origin) {
+        const clone = res.clone();
+        caches.open(SHELL).then((c) => c.put(req, clone)).catch(() => {});
+      }
+      return res;
+    }).catch(() => caches.match(req).then((m) => m || caches.open(OFFLINE).then((c) => c.match(req))))
+  );
+});
+`;
+      return new Response(sw.trim(), { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    }
+
+    // V5 SEO: robots.txt & sitemap.xml
+    if (path === '/robots.txt' && method === 'GET') {
+      const origin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+      return new Response(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }
+      });
+    }
+    if (path === '/sitemap.xml' && method === 'GET') {
+      const origin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+      const { results } = await env.DB.prepare(`SELECT id, updated_at FROM games WHERE status = 'live' ORDER BY updated_at DESC LIMIT 200`).all().catch(() => ({ results: [] }));
+      const urls = [`<url><loc>${origin}/</loc></url>`, `<url><loc>${origin}/account</loc></url>`, `<url><loc>${origin}/dev</loc></url>`];
+      for (const g of results || []) urls.push(`<url><loc>${origin}/play?game=${encodeURIComponent(g.id)}</loc></url>`);
+      return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, {
+        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }
+      });
+    }
+
+    // V5 PUBLIC FEATURE FLAGS & SITE META (Announcement + Featured Spotlight + Maintenance)
+    if (path === '/api/features' && method === 'GET') {
+      const keys = ['featured_game_id', 'announcement_text', 'maintenance_mode', 'feature_flags'];
+      const map = {};
+      for (const k of keys) map[k] = await getSetting(env, k, '');
+      let flags = { offline: true, chat: true, challenges: true, virtual_dpad: true };
+      try { if (map.feature_flags) flags = { ...flags, ...JSON.parse(map.feature_flags) }; } catch {}
+      return json({
+        featuredGameId: map.featured_game_id || '',
+        announcement: map.announcement_text || '',
+        maintenance: map.maintenance_mode === '1',
+        flags
+      });
+    }
+
+        if (path === '/api/health') {
       return json({ ok: true, service: 'elkafi-games-v4', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE) });
     }
 
@@ -234,8 +335,12 @@ export default {
       const b = await readJson(req);
       const msg = String(b?.message || '').trim().slice(0, 400);
       if (!msg) return err('empty', 'الرسالة فارغة', 400);
+      if (/(https?:\/\/[^\s]+){3,}|(.)\2{10,}/i.test(msg)) return err('spam', 'تم رفض الرسالة بسبب نمط مزعج', 400);
+      const last = await env.DB.prepare('SELECT created_at FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(u.id).first();
+      if (last && (nowSec() - last.created_at) < 3) return err('cooldown', 'انتظر 3 ثوانٍ قبل إرسال رسالة أخرى', 429);
+      const room = String(b?.room || 'global').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 48) || 'global';
       await env.DB.batch([
-        env.DB.prepare(`INSERT INTO chat_messages (id, room, user_id, message, created_at) VALUES (?, ?, ?, ?, ?)`).bind(uid(), String(b?.room || 'global').slice(0, 32), u.id, msg, nowSec()),
+        env.DB.prepare(`INSERT INTO chat_messages (id, room, user_id, message, created_at) VALUES (?, ?, ?, ?, ?)`).bind(uid(), room, u.id, msg, nowSec()),
         env.DB.prepare('UPDATE users SET xp = xp + 2 WHERE id = ?').bind(u.id)
       ]);
       return json({ ok: true });
@@ -258,18 +363,21 @@ export default {
       const cat = url.searchParams.get('category');
       const q = (url.searchParams.get('q') || '').trim();
       const sort = url.searchParams.get('sort') || 'popular';
-      let sql = `SELECT g.id, g.slug, g.title_ar, g.category, g.thumbnail_url, g.plays_count,
-                 (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
-                 ${u ? `(SELECT COUNT(*) FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = '${u.id}')` : '0'} AS is_fav
-                 FROM games g WHERE g.status = 'live'`;
       const binds = [];
+      let sql = `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.thumbnail_url, g.plays_count,
+                 COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
+                 (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+                 ${u ? `(SELECT COUNT(*) FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = ?)` : '0'} AS is_fav
+                 FROM games g WHERE g.status = 'live'`;
+      if (u) binds.push(u.id);
       if (cat && cat !== 'all') { sql += ' AND g.category = ?'; binds.push(cat); }
-      if (q) { sql += ' AND (g.title_ar LIKE ? OR g.title_en LIKE ?)'; binds.push(`%${q}%`, `%${q}%`); }
-      if (sort === 'favorites' && u) sql += ` AND EXISTS (SELECT 1 FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = '${u.id}')`;
+      if (q) { sql += ' AND (g.title_ar LIKE ? OR g.title_en LIKE ? OR g.description_ar LIKE ?)'; binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+      if (sort === 'favorites' && u) { sql += ` AND EXISTS (SELECT 1 FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = ?)`; binds.push(u.id); }
       sql += sort === 'newest' ? ' ORDER BY g.created_at DESC' : (sort === 'rated' ? ' ORDER BY avg_rating DESC, g.plays_count DESC' : ' ORDER BY g.plays_count DESC');
       sql += ' LIMIT 60';
       const { results } = await env.DB.prepare(sql).bind(...binds).all();
-      return json({ games: results });
+      const featuredGameId = await getSetting(env, 'featured_game_id', '');
+      return json({ games: results, featuredGameId });
     }
 
     const favM = path.match(/^\/api\/games\/([^/]+)\/favorite$/);
@@ -288,7 +396,9 @@ export default {
     const rateM = path.match(/^\/api\/games\/([^/]+)\/ratings$/);
     if (rateM && method === 'GET') {
       const { results } = await env.DB.prepare(
-        `SELECT r.stars, r.comment, u.display_name FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY r.created_at DESC LIMIT 30`
+        `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
+         (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
+         FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
       ).bind(rateM[1]).all();
       return json({ ratings: results });
     }
@@ -304,6 +414,63 @@ export default {
       return json({ ok: true });
     }
 
+    // V5: Helpful Vote on Rating
+    if (path === '/api/ratings/helpful' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول للتصويت', 401);
+      const b = await readJson(req);
+      if (!b?.gameId || !b?.ratingUserId) return err('invalid', 'بيانات غير مكتملة', 400);
+      const ex = await env.DB.prepare('SELECT 1 FROM rating_helpful_votes WHERE voter_id = ? AND game_id = ? AND rating_user_id = ?').bind(u.id, String(b.gameId), String(b.ratingUserId)).first();
+      if (ex) {
+        await env.DB.prepare('DELETE FROM rating_helpful_votes WHERE voter_id = ? AND game_id = ? AND rating_user_id = ?').bind(u.id, String(b.gameId), String(b.ratingUserId)).run();
+        return json({ voted: false });
+      }
+      await env.DB.prepare('INSERT INTO rating_helpful_votes (voter_id, game_id, rating_user_id, created_at) VALUES (?, ?, ?, ?)').bind(u.id, String(b.gameId), String(b.ratingUserId), nowSec()).run();
+      return json({ voted: true });
+    }
+
+    // V5: Player Account Stats & Streak
+    if (path === '/api/account/stats' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const [streak, favs, ratings, sessions] = await Promise.all([
+        env.DB.prepare('SELECT current_streak, longest_streak, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM game_favorites WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM game_ratings WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM play_sessions WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 }))
+      ]);
+      return json({
+        streak: streak?.current_streak || 0,
+        longestStreak: streak?.longest_streak || 0,
+        totalSessions: streak?.total_sessions || sessions?.c || 0,
+        favoritesCount: favs?.c || 0,
+        ratingsCount: ratings?.c || 0
+      });
+    }
+
+    // V5: In-Game Problem Report
+    const repM = path.match(/^\/api\/games\/([^/]+)\/report$/);
+    if (repM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      const b = await readJson(req);
+      const reason = String(b?.reason || '').trim().slice(0, 60);
+      if (!reason) return err('invalid', 'اختر سبب البلاغ', 400);
+      await env.DB.prepare(`INSERT INTO game_reports (id, game_id, user_id, reason, details, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)`)
+        .bind(uid(), repM[1], u ? u.id : null, reason, String(b?.details || '').slice(0, 500), nowSec()).run();
+      return json({ ok: true });
+    }
+
+    // V5: Game JS Error Telemetry
+    const errM = path.match(/^\/api\/games\/([^/]+)\/error$/);
+    if (errM && method === 'POST') {
+      const b = await readJson(req);
+      const message = String(b?.message || '').trim().slice(0, 300);
+      if (!message) return json({ ok: false });
+      await env.DB.prepare(`INSERT INTO game_errors (id, game_id, message, source, line, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(uid(), errM[1], message, String(b?.source || '').slice(0, 180), Number(b?.line || 0), (req.headers.get('User-Agent') || '').slice(0, 180), nowSec()).run();
+      return json({ ok: true });
+    }
+
     const sm = path.match(/^\/api\/games\/([^/]+)\/session$/);
     if (sm && method === 'POST') {
       const g = await env.DB.prepare('SELECT id, title_ar, active_version_id, status FROM games WHERE id = ?').bind(sm[1]).first();
@@ -315,14 +482,44 @@ export default {
           .bind(sid, g.id, g.active_version_id, u ? u.id : null, toHex(crypto.getRandomValues(new Uint8Array(16))), nowSec(), /mobile|android|iphone/i.test(req.headers.get('User-Agent') || '') ? 'mobile' : 'desktop'),
         env.DB.prepare('UPDATE games SET plays_count = plays_count + 1 WHERE id = ?').bind(g.id)
       ];
-      if (u) stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
+      if (u) {
+        stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
+        const today = new Date().toISOString().slice(0, 10);
+        const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null);
+        if (!stRow) {
+          stmts.push(env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()));
+        } else {
+          const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
+          const lng = Math.max(stRow.longest_streak || 1, cur);
+          stmts.push(env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id));
+        }
+      }
       await env.DB.batch(stmts);
       const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
       const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
       return json({ sessionId: sid, titleAr: g.title_ar, iframeUrl: `${playOrigin}/g/${g.id}/${g.active_version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&sid=${sid}&gid=${g.id}&vid=${g.active_version_id}` });
     }
 
-    const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
+    const scM = path.match(/^\/api\/games\/([^/]+)\/score$/);
+    if (scM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول لحفظ نتيجتك في لوحة الصدارة', 401);
+      const b = await readJson(req);
+      const score = Number(b?.score);
+      if (!Number.isFinite(score) || score < 0) return err('invalid_score', 'نتيجة غير صالحة', 400);
+      const ex = await env.DB.prepare('SELECT score FROM leaderboards WHERE game_id = ? AND user_id = ?').bind(scM[1], u.id).first().catch(() => null);
+      if (!ex || score > Number(ex.score || 0)) {
+        await env.DB.batch([
+          env.DB.prepare('INSERT OR REPLACE INTO leaderboards (game_id, user_id, score, updated_at) VALUES (?, ?, ?, ?)').bind(scM[1], u.id, score, nowSec()),
+          env.DB.prepare('UPDATE users SET xp = xp + 5 WHERE id = ?').bind(u.id)
+        ]);
+        return json({ ok: true, best: true, score });
+      }
+      return json({ ok: true, best: false, score: ex.score });
+    }
+
+        const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
     if (lm && method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT l.score, u.display_name FROM leaderboards l JOIN users u ON u.id = l.user_id WHERE l.game_id = ? ORDER BY l.score DESC LIMIT 20`
@@ -473,6 +670,15 @@ export default {
         return json({ summary: { totalUsd: total?.totalUsd || 0, availableUsd: Math.max(0, (total?.totalUsd || 0) - (paidOut?.s || 0)), impressions: total?.impressions || 0, revSharePercent: Number(await getSetting(env, 'rev_share_percent', '70')) }, byGame, payouts });
       }
 
+      // V5: Dev Error Telemetry Viewer
+      const devErrM = path.match(/^\/api\/dev\/games\/([^/]+)\/errors$/);
+      if (devErrM && method === 'GET') {
+        const own = await env.DB.prepare('SELECT id FROM games WHERE id = ? AND developer_id = ?').bind(devErrM[1], u.id).first();
+        if (!own && u.role !== 'admin') return err('forbidden', 'غير مصرح', 403);
+        const { results } = await env.DB.prepare('SELECT id, message, source, line, created_at FROM game_errors WHERE game_id = ? ORDER BY created_at DESC LIMIT 30').bind(devErrM[1]).all().catch(() => ({ results: [] }));
+        return json({ errors: results || [] });
+      }
+
       if (path === '/api/dev/payouts' && method === 'POST') {
         const b = await readJson(req);
         const amt = Number(b?.amountUsd);
@@ -578,12 +784,60 @@ export default {
       }
       if (path === '/api/admin/settings' && method === 'PUT') {
         const b = await readJson(req); const ts = nowSec(); const stmts = [];
-        for (const k of ['ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode', 'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd']) {
+        for (const k of ['ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode', 'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd', 'featured_game_id', 'announcement_text', 'feature_flags']) {
           if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
         }
         if (stmts.length) await env.DB.batch(stmts);
         return json({ ok: true });
       }
+      // V5: Admin Game Reports Queue
+      if (path === '/api/admin/reports' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT r.*, g.title_ar FROM game_reports r LEFT JOIN games g ON g.id = r.game_id ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`
+        ).all().catch(() => ({ results: [] }));
+        return json({ reports: results || [] });
+      }
+      const admRepM = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
+      if (admRepM && method === 'PUT') {
+        const b = await readJson(req);
+        const st = ['open', 'resolved', 'dismissed'].includes(b?.status) ? b.status : 'resolved';
+        await env.DB.prepare('UPDATE game_reports SET status = ?, admin_note = ?, resolved_at = ? WHERE id = ?').bind(st, String(b?.note || '').slice(0, 300), nowSec(), admRepM[1]).run();
+        return json({ ok: true });
+      }
+
+      // V5: Admin One-Click Games List for Spotlight Manager
+      if (path === '/api/admin/games' && method === 'GET') {
+        const { results } = await env.DB.prepare(`SELECT id, title_ar, status, plays_count FROM games ORDER BY plays_count DESC LIMIT 100`).all().catch(() => ({ results: [] }));
+        return json({ games: results || [] });
+      }
+
+      // V5: Admin One-Click JSON Backup Export
+      if (path === '/api/admin/backup' && method === 'GET') {
+        const [games, users, devReqs, payouts, settings, reports] = await Promise.all([
+          env.DB.prepare('SELECT id, slug, title_ar, category, status, plays_count, developer_id, created_at FROM games').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT id, email, display_name, role, xp, created_at FROM users').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM developer_requests').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM payout_requests').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM platform_settings').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM game_reports').all().catch(() => ({ results: [] }))
+        ]);
+        return new Response(JSON.stringify({
+          exportedAt: new Date().toISOString(),
+          games: games.results || [],
+          users: users.results || [],
+          developer_requests: devReqs.results || [],
+          payout_requests: payouts.results || [],
+          platform_settings: settings.results || [],
+          game_reports: reports.results || []
+        }, null, 2), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="elkafi-games-backup.json"',
+            'Cache-Control': 'no-store'
+          }
+        });
+      }
+
       if (path === '/api/admin/audit' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 30').all();
         return json({ logs: results });
