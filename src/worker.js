@@ -31,6 +31,20 @@ const MIME = {
   txt: 'text/plain; charset=utf-8'
 };
 
+let v5SchemaReady = false;
+async function ensureV5Schema(env) {
+  if (v5SchemaReady) return;
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_reports (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, user_id TEXT, reason TEXT NOT NULL, details TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'open', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_errors (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, message TEXT NOT NULL, source TEXT DEFAULT '', line INTEGER DEFAULT 0, user_agent TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_streaks (user_id TEXT PRIMARY KEY, current_streak INTEGER NOT NULL DEFAULT 0, longest_streak INTEGER NOT NULL DEFAULT 0, last_play_day TEXT DEFAULT '', total_sessions INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`)
+    ]);
+    v5SchemaReady = true;
+  } catch (_) {}
+}
+
 const nowSec = () => Math.floor(Date.now() / 1000);
 const uid = () => crypto.randomUUID();
 const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -153,6 +167,7 @@ export default {
     if (url.hostname === playHost) return handlePlayOrigin(url, env);
 
     const path = url.pathname;
+    if (path.startsWith('/api/')) await ensureV5Schema(env);
     const method = req.method;
 
     // Serve uploaded covers
@@ -395,11 +410,21 @@ self.addEventListener('fetch', (e) => {
 
     const rateM = path.match(/^\/api\/games\/([^/]+)\/ratings$/);
     if (rateM && method === 'GET') {
-      const { results } = await env.DB.prepare(
-        `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
-         (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
-         FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
-      ).bind(rateM[1]).all();
+      let results = [];
+      try {
+        const r = await env.DB.prepare(
+          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
+           (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
+           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
+        ).bind(rateM[1]).all();
+        results = r.results || [];
+      } catch (_) {
+        const r = await env.DB.prepare(
+          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name, 0 AS helpful_count
+           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY r.created_at DESC LIMIT 30`
+        ).bind(rateM[1]).all().catch(() => ({ results: [] }));
+        results = r.results || [];
+      }
       return json({ ratings: results });
     }
     if (rateM && method === 'POST') {
@@ -482,20 +507,22 @@ self.addEventListener('fetch', (e) => {
           .bind(sid, g.id, g.active_version_id, u ? u.id : null, toHex(crypto.getRandomValues(new Uint8Array(16))), nowSec(), /mobile|android|iphone/i.test(req.headers.get('User-Agent') || '') ? 'mobile' : 'desktop'),
         env.DB.prepare('UPDATE games SET plays_count = plays_count + 1 WHERE id = ?').bind(g.id)
       ];
-      if (u) {
-        stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
-        const today = new Date().toISOString().slice(0, 10);
-        const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-        const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null);
-        if (!stRow) {
-          stmts.push(env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()));
-        } else {
-          const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
-          const lng = Math.max(stRow.longest_streak || 1, cur);
-          stmts.push(env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id));
-        }
-      }
+      if (u) stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
       await env.DB.batch(stmts);
+      if (u) {
+        try {
+          const today = new Date().toISOString().slice(0, 10);
+          const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+          const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first();
+          if (!stRow) {
+            await env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()).run();
+          } else {
+            const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
+            const lng = Math.max(stRow.longest_streak || 1, cur);
+            await env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id).run();
+          }
+        } catch (_) {}
+      }
       const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
       const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
       return json({ sessionId: sid, titleAr: g.title_ar, iframeUrl: `${playOrigin}/g/${g.id}/${g.active_version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&sid=${sid}&gid=${g.id}&vid=${g.active_version_id}` });

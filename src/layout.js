@@ -79,10 +79,11 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   @media (prefers-reduced-motion: reduce) { .ambient, * { animation: none !important; transition-duration: 0.01ms !important; } }
 
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { width: 100%; max-width: 100%; overflow-x: clip; }
   body {
     font-family: 'Cairo', system-ui, -apple-system, sans-serif;
-    background: var(--bg); color: var(--text); min-height: 100vh;
-    overflow-x: hidden; line-height: 1.65; padding-bottom: 92px;
+    background: var(--bg); color: var(--text); min-height: 100vh; width: 100%; max-width: 100%;
+    overflow-x: clip; line-height: 1.65; padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .ambient { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
@@ -103,13 +104,14 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   .site-banner button { background: rgba(0,0,0,.12); border: 0; color: #161106; border-radius: 8px; padding: 2px 8px; cursor: pointer; font-weight: 800; }
 
   .topbar {
-    position: sticky; top: 0; z-index: 40;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 11px 16px; background: var(--glass);
-    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    position: sticky; top: 0; z-index: 40; width: 100%; max-width: 100%;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px; background: var(--glass);
+    backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
     border-bottom: 1px solid var(--border);
   }
-  .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); font-weight: 900; font-size: 16px; white-space: nowrap; flex-shrink: 0; }
+  .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--text); font-weight: 900; font-size: 15.5px; white-space: nowrap; min-width: 0; }
+  .brand span { overflow: hidden; text-overflow: ellipsis; }
   .brand svg { width: 31px; height: 31px; flex-shrink: 0; }
   .desktop-nav { display: none; align-items: center; gap: 6px; }
   .nav-pill {
@@ -197,10 +199,18 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  /* Floating Search Palette (Ctrl+K) */
-  .modal-bg { position: fixed; inset: 0; z-index: 85; background: rgba(4,6,11,.74); backdrop-filter: blur(8px); display: none; align-items: flex-start; justify-content: center; padding: 64px 14px 20px; }
+  .kpi { transition: transform .28s var(--spring), border-color .24s; animation: cardRise .45s var(--spring) both; }
+  .kpi:nth-child(2) { animation-delay: 45ms; }
+  .kpi:nth-child(3) { animation-delay: 90ms; }
+  .kpi:nth-child(4) { animation-delay: 135ms; }
+  .kpi:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+  @keyframes cardRise { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes modalPop { from { opacity: 0; transform: translateY(14px) scale(.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+  /* Floating Modals & Search Palette (Ctrl+K) */
+  .modal-bg { position: fixed; inset: 0; z-index: 85; background: rgba(4,6,11,.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: none; align-items: center; justify-content: center; padding: 16px; }
   .modal-bg.open { display: flex; }
-  .modal-box { width: 100%; max-width: 560px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px; padding: 16px; max-height: 80vh; overflow-y: auto; }
+  .modal-box { width: 100%; max-width: 540px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 24px; padding: 18px; max-height: 86vh; overflow-y: auto; box-shadow: 0 24px 60px rgba(0,0,0,.42); animation: modalPop .28s var(--spring) both; }
   .search-hit { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 12px; text-decoration: none; color: var(--text); transition: background .15s; }
   .search-hit:hover { background: var(--surface-2); }
   .search-hit img { width: 56px; height: 36px; border-radius: 8px; object-fit: cover; background: var(--surface-2); flex-shrink: 0; }
@@ -227,13 +237,23 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   .chat-d-msg.mine { border-color: var(--border-strong); background: var(--accent-soft); }
   .chat-d-form { display: flex; gap: 7px; padding: 10px; border-top: 1px solid var(--border); }
 
-  /* Mobile Floating Dock */
+  /* Mobile Floating Dock — strictly centered within viewport */
   .mobile-dock {
-    position: fixed; left: 14px; right: 14px; bottom: 14px; z-index: 45;
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    position: fixed; left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 24px); max-width: 420px; margin: 0 auto; z-index: 45;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
     padding: 7px; border-radius: 22px; background: var(--glass);
     backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
-    border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(0,0,0,.38);
+    border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(0,0,0,.32);
+  }
+  @media (max-width: 440px) {
+    .topbar { padding: 9px 10px; gap: 6px; }
+    .brand { font-size: 14px; gap: 6px; }
+    .brand svg { width: 27px; height: 27px; }
+    .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
+    .top-actions { gap: 5px; }
+    .top-actions .btn-sm { padding: 6px 10px; font-size: 11.5px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+    .net-badge.show { padding: 0; width: 9px; height: 9px; font-size: 0; border-radius: 50%; background: var(--warn); border: 0; }
   }
   .dock-item {
     display: flex; flex-direction: column; align-items: center; gap: 3px;
