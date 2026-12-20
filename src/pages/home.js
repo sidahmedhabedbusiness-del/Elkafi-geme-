@@ -38,6 +38,25 @@ export function renderHomePage() {
 
       .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
       .sec-head h2 { font-size: 16px; font-weight: 900; }
+      .light-section { margin-bottom: 18px; }
+      .light-heading { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+      .light-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      @media (min-width: 850px) { .light-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+      @media (max-width: 480px) { .light-card:only-child { grid-column: 1 / -1; } }
+      .light-card {
+        display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; padding: 7px;
+        background: var(--surface); color: var(--text); border: 1px solid var(--border);
+        border-radius: 14px; text-decoration: none;
+      }
+      .light-card:hover { border-color: var(--border-strong); }
+      .light-thumb {
+        flex: 0 0 36px; width: 36px; height: 36px; border-radius: 8px;
+        object-fit: cover; background: var(--accent-soft); color: var(--accent);
+        display: grid; place-items: center;
+      }
+      .light-info { min-width: 0; }
+      .light-title { display: block; font-size: 13px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .light-size { display: block; font-size: 11.5px; color: var(--muted); }
       .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
       .g-card {
         position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
@@ -82,6 +101,14 @@ export function renderHomePage() {
       <div class="games-grid" id="recentGrid"></div>
     </section>
 
+    <section class="light-section" id="lightGamesSection" aria-labelledby="lightGamesHeading" hidden>
+      <div class="sec-head light-heading">
+        <h2 id="lightGamesHeading">ألعاب خفيفة</h2>
+        <span class="badge">أقل من <bdi>500 KB</bdi></span>
+      </div>
+      <div class="light-grid" id="lightGamesGrid"></div>
+    </section>
+
     <div class="filter-bar">
       <input class="input" id="searchInput" type="search" placeholder="ابحث عن لعبة..." />
       <select class="select" id="sizeFilter" style="width:auto;min-width:128px;">
@@ -118,6 +145,8 @@ export function renderHomePage() {
     (function () {
       let currentCat = 'all';
       let allGames = [];
+      const lightSection = document.getElementById('lightGamesSection');
+      const lightGrid = document.getElementById('lightGamesGrid');
       const CAT_AR = { arcade: 'أركيد', action: 'أكشن', puzzle: 'ألغاز', racing: 'سباق', strategy: 'استراتيجية' };
       const getWatch = () => { try { return JSON.parse(localStorage.getItem('ekg_watchlist') || '[]'); } catch { return []; } };
       const setWatch = (arr) => localStorage.setItem('ekg_watchlist', JSON.stringify(arr));
@@ -147,6 +176,23 @@ export function renderHomePage() {
           '</a></article>';
       }
 
+      function buildLightGames() {
+        // The catalog reports 0 when the active version has no recorded size.
+        const picks = allGames
+          .filter((g) => Number.isFinite(g.bundle_size_kb) && g.bundle_size_kb > 0 && g.bundle_size_kb < 500)
+          .sort((a, b) => a.bundle_size_kb - b.bundle_size_kb)
+          .slice(0, 4);
+        if (!picks.length) return;
+        lightGrid.innerHTML = picks.map((g) => {
+          const cover = g.thumbnail_url
+            ? '<img class="light-thumb" loading="lazy" decoding="async" src="' + window.ekgEsc(g.thumbnail_url) + '" alt="" />'
+            : '<span class="light-thumb" aria-hidden="true">✦</span>';
+          return '<a class="light-card" href="/play?game=' + encodeURIComponent(g.id) + '">' + cover +
+            '<span class="light-info"><span class="light-title">' + window.ekgEsc(g.title_ar) + '</span>' +
+            '<bdi class="light-size">' + fmtSize(g.bundle_size_kb) + '</bdi></span></a>';
+        }).join('');
+      }
+
       const prefetched = new Set();
       window.__ekgPrefetch = function (gid) {
         if (prefetched.has(gid)) return;
@@ -161,6 +207,7 @@ export function renderHomePage() {
         const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
         const sz = document.getElementById('sizeFilter').value;
         const sort = document.getElementById('sortSelect').value;
+        lightSection.hidden = !lightGrid.childElementCount || !!q || currentCat !== 'all' || sz !== 'all' || sort !== 'popular';
         const wl = getWatch();
         let list = allGames.filter((g) => {
           if (currentCat !== 'all' && g.category !== currentCat) return false;
@@ -197,6 +244,7 @@ export function renderHomePage() {
             document.getElementById('spDesc').textContent = spotlightGame.description_ar || 'العب الآن مباشرة على المتصفح بسرعة فائقة.';
             document.getElementById('spPlayBtn').href = '/play?game=' + encodeURIComponent(spotlightGame.id);
           }
+          buildLightGames();
           renderGrid();
 
           // Show "أكمل اللعب" only when catalog has 4+ games (prevents duplicate card bug)
