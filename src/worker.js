@@ -5,6 +5,7 @@ import { renderAccountPage } from './pages/account.js';
 import { renderPlayPage } from './pages/play.js';
 import { renderDevPage } from './pages/dev.js';
 import { renderAdminPage } from './pages/admin.js';
+import { PLAY_SDK_JS } from './sdk-bundle.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -29,6 +30,20 @@ const MIME = {
   zip: 'application/zip',
   txt: 'text/plain; charset=utf-8'
 };
+
+let v5SchemaReady = false;
+async function ensureV5Schema(env) {
+  if (v5SchemaReady) return;
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_reports (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, user_id TEXT, reason TEXT NOT NULL, details TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'open', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_errors (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, message TEXT NOT NULL, source TEXT DEFAULT '', line INTEGER DEFAULT 0, user_agent TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_streaks (user_id TEXT PRIMARY KEY, current_streak INTEGER NOT NULL DEFAULT 0, longest_streak INTEGER NOT NULL DEFAULT 0, last_play_day TEXT DEFAULT '', total_sessions INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`)
+    ]);
+    v5SchemaReady = true;
+  } catch (_) {}
+}
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const uid = () => crypto.randomUUID();
@@ -106,6 +121,49 @@ async function createSessionCookie(userId, req, env) {
   return `${SESSION_COOKIE}=${encodeURIComponent(raw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}`;
 }
 
+const CATALOG_CACHE_KEY = 'catalog:live:v1';
+async function invalidateCatalogCache(env) {
+  try { if (env.CACHE) await env.CACHE.delete(CATALOG_CACHE_KEY); } catch (_) {}
+}
+async function getCachedLiveCatalog(env) {
+  if (env.CACHE) {
+    try {
+      const hit = await env.CACHE.get(CATALOG_CACHE_KEY, 'json');
+      if (hit && Array.isArray(hit.games)) return hit;
+    } catch (_) {}
+  }
+  const { results } = await env.DB.prepare(
+    `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.thumbnail_url, g.plays_count, g.created_at,
+     COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
+     (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating
+     FROM games g WHERE g.status = 'live' ORDER BY g.plays_count DESC LIMIT 100`
+  ).all().catch(() => ({ results: [] }));
+  const featuredGameId = await getSetting(env, 'featured_game_id', '');
+  const payload = { games: results || [], featuredGameId, cachedAt: nowSec() };
+  if (env.CACHE) {
+    try { await env.CACHE.put(CATALOG_CACHE_KEY, JSON.stringify(payload), { expirationTtl: 300 }); } catch (_) {}
+  }
+  return payload;
+}
+
+async function runWorkersAI(env, systemPrompt, userPrompt, maxTokens = 220) {
+  if (!env.AI) return { ok: false, error: 'فعّل ربط [ai] binding = "AI" داخل إعدادات Worker أو wrangler.toml أولاً' };
+  try {
+    const res = await env.AI.run('@cf/meta/llama-3.2-3b-instruct', {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ],
+      max_tokens: maxTokens
+    });
+    const text = String(res?.response || '').trim();
+    if (!text) return { ok: false, error: 'لم يرجع النموذج نصاً، حاول مجدداً' };
+    return { ok: true, text };
+  } catch (e) {
+    return { ok: false, error: 'تعذر تشغيل Workers AI حالياً (تحقق من الحصة اليومية 10,000 Neurons)' };
+  }
+}
+
 async function getSetting(env, key, fallback) {
   const row = await env.DB.prepare('SELECT value FROM platform_settings WHERE key = ?').bind(key).first();
   return row ? row.value : fallback;
@@ -135,29 +193,33 @@ async function handlePlayOrigin(url, env) {
   }
   if (!obj) return new Response('Asset not found', { status: 404 });
   const ext = (resolvedPath.split('.').pop() || '').toLowerCase();
-  let body = await obj.arrayBuffer();
-  const bytes = new Uint8Array(body);
-
-  // Decompress legacy manually-gzipped R2 assets automatically so existing uploads never show a black screen
-  const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-  if (isGzip && typeof DecompressionStream !== 'undefined') {
-    try {
-      const ds = new DecompressionStream('gzip');
-      const writer = ds.writable.getWriter();
-      writer.write(bytes);
-      writer.close();
-      body = await new Response(ds.readable).arrayBuffer();
-    } catch {}
-  }
-
-  return new Response(body, {
-    headers: {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Content-Security-Policy': `frame-ancestors ${portalOrigin};`,
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': ext === 'html' ? 'no-cache' : 'public, max-age=86400'
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Security-Policy': `frame-ancestors ${portalOrigin};`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': ext === 'html' ? 'no-cache' : 'public, max-age=86400'
+  };
+  // Safely handle gzip-stored R2 files without double-encoding/blank-iframe issues
+  if (obj.httpMetadata?.contentEncoding === 'gzip' || COMPRESSIBLE_EXT.has(ext)) {
+    const raw = new Uint8Array(await obj.arrayBuffer());
+    const isGz = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b;
+    if (isGz && typeof DecompressionStream !== 'undefined') {
+      try {
+        const ds = new DecompressionStream('gzip');
+        const w = ds.writable.getWriter();
+        w.write(raw);
+        w.close();
+        const plain = await new Response(ds.readable).arrayBuffer();
+        return new Response(plain, { headers });
+      } catch (_) {}
     }
-  });
+    if (isGz) {
+      headers['Content-Encoding'] = 'gzip';
+      return new Response(raw, { headers, encodeBody: 'manual' });
+    }
+    return new Response(raw, { headers });
+  }
+  return new Response(obj.body, { headers });
 }
 
 export default {
@@ -167,6 +229,7 @@ export default {
     if (url.hostname === playHost) return handlePlayOrigin(url, env);
 
     const path = url.pathname;
+    if (path.startsWith('/api/')) await ensureV5Schema(env);
     const method = req.method;
 
     // Serve uploaded covers
@@ -178,7 +241,18 @@ export default {
       return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=604800' } });
     }
 
-    // V5 PWA MANIFEST
+    // OFFICIAL PLAY SDK v2.0 (Served directly at /play-sdk.js on both portal & play origins)
+    if (path === '/play-sdk.js' && method === 'GET') {
+      return new Response(PLAY_SDK_JS, {
+        headers: {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600'
+        }
+      });
+    }
+
+        // V5 PWA MANIFEST
     if (path === '/manifest.webmanifest' && method === 'GET') {
       return new Response(JSON.stringify({
         name: 'الكافي للألعاب',
@@ -260,76 +334,21 @@ self.addEventListener('fetch', (e) => {
       });
     }
 
-    // PlaySDK v2.0 Client Bridge (matches play.js host postMessage protocol)
-    if (path === '/play-sdk.js' && method === 'GET') {
-      const sdkCode = `(function () {
-  var ver = 'PlaySDK/2.0';
-  var seq = 0;
-  var pending = {};
-  function send(module, action, payload) {
-    return new Promise(function (resolve) {
-      var reqId = 'r' + (++seq) + '_' + Date.now();
-      var timer = setTimeout(function () { delete pending[reqId]; resolve({ ok: false, timeout: true }); }, 8000);
-      pending[reqId] = function (res) { clearTimeout(timer); resolve(res); };
-      try {
-        window.parent.postMessage({ sdk: ver, reqId: reqId, module: module, action: action, payload: payload || {} }, '*');
-      } catch (e) {
-        clearTimeout(timer);
-        delete pending[reqId];
-        resolve({ ok: false });
-      }
-    });
-  }
-  window.addEventListener('message', function (e) {
-    var d = e.data;
-    if (!d || typeof d !== 'object') return;
-    if (d.reqId && pending[d.reqId]) {
-      var cb = pending[d.reqId];
-      delete pending[d.reqId];
-      cb(d.error ? { ok: false, error: d.error } : d.result);
-    }
-    if (d.type === 'elkafi:key' && d.key) {
-      try {
-        window.dispatchEvent(new KeyboardEvent(d.event === 'keyup' ? 'keyup' : 'keydown', { key: d.key, code: d.key, bubbles: true }));
-      } catch (err) {}
-    }
-  });
-  window.addEventListener('error', function (ev) {
-    send('telemetry', 'error', { message: ev.message || 'Error', source: ev.filename || '', line: ev.lineno || 0 });
-  });
-  var api = {
-    version: ver,
-    init: function () { return send('game', 'init'); },
-    loadingStart: function () { return send('game', 'loadingStart'); },
-    loadingStop: function () { return send('game', 'loadingStop'); },
-    gameplayStart: function () { return send('game', 'gameplayStart'); },
-    gameplayStop: function () { return send('game', 'gameplayStop'); },
-    happyTime: function () { return send('game', 'happyTime'); },
-    submitScore: function (score) { return send('score', 'submit', { score: Number(score) || 0 }); },
-    leaderboard: function () { return send('score', 'leaderboard'); },
-    requestAd: function (type) { return send('ad', 'requestBreak', { type: type === 'rewarded' ? 'rewarded' : 'midgame' }); },
-    toast: function (message) { return send('ui', 'toast', { message: String(message || '') }); },
-    fullscreen: function () { return send('ui', 'fullscreen'); },
-    openChallenge: function (score) { return send('challenge', 'open', { score: Number(score) || 0 }); },
-    cloudGet: function (slot) { return send('cloud', 'get', { slot: slot || 'default' }); },
-    cloudSet: function (slot, data) { return send('cloud', 'set', { slot: slot || 'default', data: data }); },
-    cloudRemove: function (slot) { return send('cloud', 'remove', { slot: slot || 'default' }); },
-    emit: function (eventName, payload) {
-      if (eventName === 'game_start') return send('game', 'gameplayStart', payload);
-      if (eventName === 'score' && payload && payload.score !== undefined) return send('score', 'submit', { score: Number(payload.score) || 0 });
-      return send('telemetry', 'event', { name: eventName, payload: payload || {} });
-    }
-  };
-  window.PlaySDK = api;
-  window.ElkafiPlay = api;
-})();`;
-      return new Response(sdkCode, {
-        headers: {
-          'Content-Type': 'application/javascript; charset=utf-8',
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'public, max-age=3600'
-        }
-      });
+        // V5.5: Cloudflare Workers AI Smart Game Recommendation (uses free 10k Neurons/day)
+    if (path === '/api/ai/recommend' && method === 'POST') {
+      const b = await readJson(req);
+      const mood = String(b?.mood || '').trim().slice(0, 160);
+      if (!mood) return err('empty', 'اكتب نوع اللعبة التي تريدها', 400);
+      const cat = await getCachedLiveCatalog(env);
+      const summary = (cat.games || []).slice(0, 20).map((g) => `- ${g.title_ar} (${g.category})`).join('\n') || 'لا توجد ألعاب بعد';
+      const out = await runWorkersAI(
+        env,
+        'أنت مساعد ألعاب عربي مختصر لمنصة الكافي للألعاب. رشّح لعبة أو لعبتين فقط من القائمة المتاحة بالعربية في جملتين واضحتين.',
+        `طلب اللاعب: ${mood}\nالألعاب المتاحة:\n${summary}`,
+        140
+      );
+      if (!out.ok) return err('ai_unavailable', out.error, 503);
+      return json({ recommendation: out.text });
     }
 
         if (path === '/api/health') {
@@ -438,6 +457,10 @@ self.addEventListener('fetch', (e) => {
       const cat = url.searchParams.get('category');
       const q = (url.searchParams.get('q') || '').trim();
       const sort = url.searchParams.get('sort') || 'popular';
+      if (!u && (!cat || cat === 'all') && !q && sort === 'popular') {
+        const cached = await getCachedLiveCatalog(env);
+        return json(cached, 200, { 'X-Cache': 'KV-EDGE' });
+      }
       const binds = [];
       let sql = `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.thumbnail_url, g.plays_count,
                  COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
@@ -470,11 +493,21 @@ self.addEventListener('fetch', (e) => {
 
     const rateM = path.match(/^\/api\/games\/([^/]+)\/ratings$/);
     if (rateM && method === 'GET') {
-      const { results } = await env.DB.prepare(
-        `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
-         (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
-         FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
-      ).bind(rateM[1]).all();
+      let results = [];
+      try {
+        const r = await env.DB.prepare(
+          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
+           (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
+           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
+        ).bind(rateM[1]).all();
+        results = r.results || [];
+      } catch (_) {
+        const r = await env.DB.prepare(
+          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name, 0 AS helpful_count
+           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY r.created_at DESC LIMIT 30`
+        ).bind(rateM[1]).all().catch(() => ({ results: [] }));
+        results = r.results || [];
+      }
       return json({ ratings: results });
     }
     if (rateM && method === 'POST') {
@@ -557,26 +590,46 @@ self.addEventListener('fetch', (e) => {
           .bind(sid, g.id, g.active_version_id, u ? u.id : null, toHex(crypto.getRandomValues(new Uint8Array(16))), nowSec(), /mobile|android|iphone/i.test(req.headers.get('User-Agent') || '') ? 'mobile' : 'desktop'),
         env.DB.prepare('UPDATE games SET plays_count = plays_count + 1 WHERE id = ?').bind(g.id)
       ];
-      if (u) {
-        stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
-        const today = new Date().toISOString().slice(0, 10);
-        const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-        const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null);
-        if (!stRow) {
-          stmts.push(env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()));
-        } else {
-          const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
-          const lng = Math.max(stRow.longest_streak || 1, cur);
-          stmts.push(env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id));
-        }
-      }
+      if (u) stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
       await env.DB.batch(stmts);
+      if (u) {
+        try {
+          const today = new Date().toISOString().slice(0, 10);
+          const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+          const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first();
+          if (!stRow) {
+            await env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()).run();
+          } else {
+            const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
+            const lng = Math.max(stRow.longest_streak || 1, cur);
+            await env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id).run();
+          }
+        } catch (_) {}
+      }
       const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
       const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
       return json({ sessionId: sid, titleAr: g.title_ar, iframeUrl: `${playOrigin}/g/${g.id}/${g.active_version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&sid=${sid}&gid=${g.id}&vid=${g.active_version_id}` });
     }
 
-    const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
+    const scM = path.match(/^\/api\/games\/([^/]+)\/score$/);
+    if (scM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول لحفظ نتيجتك في لوحة الصدارة', 401);
+      const b = await readJson(req);
+      const score = Number(b?.score);
+      if (!Number.isFinite(score) || score < 0) return err('invalid_score', 'نتيجة غير صالحة', 400);
+      const ex = await env.DB.prepare('SELECT score FROM leaderboards WHERE game_id = ? AND user_id = ?').bind(scM[1], u.id).first().catch(() => null);
+      if (!ex || score > Number(ex.score || 0)) {
+        await env.DB.batch([
+          env.DB.prepare('INSERT OR REPLACE INTO leaderboards (game_id, user_id, score, updated_at) VALUES (?, ?, ?, ?)').bind(scM[1], u.id, score, nowSec()),
+          env.DB.prepare('UPDATE users SET xp = xp + 5 WHERE id = ?').bind(u.id)
+        ]);
+        return json({ ok: true, best: true, score });
+      }
+      return json({ ok: true, best: false, score: ex.score });
+    }
+
+        const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
     if (lm && method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT l.score, u.display_name FROM leaderboards l JOIN users u ON u.id = l.user_id WHERE l.game_id = ? ORDER BY l.score DESC LIMIT 20`
@@ -621,12 +674,15 @@ self.addEventListener('fetch', (e) => {
 
       if (path === '/api/dev/games' && method === 'POST') {
         const b = await readJson(req);
-        if (!b?.titleAr || !b?.titleEn || !b?.slug) return err('invalid_input', 'أكمل الاسم والرابط المختصر', 400);
+        const titleAr = String(b?.titleAr || b?.titleEn || '').trim();
+        if (!titleAr) return err('invalid_input', 'أدخل اسم اللعبة على الأقل', 400);
+        const titleEn = String(b?.titleEn || titleAr).trim();
         const gameId = uid(); const versionId = uid(); const ts = nowSec();
-        const slug = String(b.slug).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 48);
+        const rawSlug = String(b?.slug || titleEn || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
+        const slug = (rawSlug || 'game') + '-' + gameId.slice(0, 6);
         await env.DB.batch([
-          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).bind(gameId, slug, b.titleAr, b.titleEn, String(b.descriptionAr || ''), String(b.descriptionEn || ''), b.category || 'arcade', b.orientation || 'any', u.id, ts, ts),
-          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, String(b.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
+          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).bind(gameId, slug, titleAr, titleEn, String(b?.descriptionAr || ''), String(b?.descriptionEn || ''), b?.category || 'arcade', b?.orientation || 'any', u.id, ts, ts),
+          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, String(b?.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
         ]);
         return json({ ok: true, gameId, versionId, slug }, 201);
       }
@@ -634,7 +690,7 @@ self.addEventListener('fetch', (e) => {
       if (path === '/api/dev/upload/cover' && method === 'POST') {
         const fd = await req.formData();
         const gameId = String(fd.get('gameId') || '');
-        const file = fd.get('file');
+        const file = fd.get('file') || fd.get('cover');
         if (!gameId || !file || typeof file === 'string') return err('invalid_upload', 'ملف الصورة مطلوب', 400);
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(gameId).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
@@ -650,19 +706,28 @@ self.addEventListener('fetch', (e) => {
       if (path === '/api/dev/upload/game-file' && method === 'POST') {
         const fd = await req.formData();
         const gameId = String(fd.get('gameId') || '');
-        const versionId = String(fd.get('versionId') || '');
+        let versionId = String(fd.get('versionId') || '');
+        const versionTag = String(fd.get('versionTag') || '1.0.0').slice(0, 20);
         const file = fd.get('file');
-        if (!gameId || !versionId || !file || typeof file === 'string') return err('invalid_upload', 'بيانات الملف ناقصة', 400);
+        if (!gameId || !file || typeof file === 'string') return err('invalid_upload', 'بيانات الملف ناقصة', 400);
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(gameId).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        if (!versionId) {
+          const lv = await env.DB.prepare('SELECT id FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(gameId).first();
+          if (lv && lv.id) {
+            versionId = lv.id;
+          } else {
+            versionId = uid();
+            await env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, versionTag, `games/${gameId}/${versionId}/`, nowSec()).run();
+          }
+        }
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
         const ext = (safeName.split('.').pop() || '').toLowerCase();
         if (!MIME[ext]) return err('invalid_type', 'نوع الملف غير مسموح', 400);
         const rawBuf = await file.arrayBuffer();
-        // Store raw uncompressed bytes in R2; Cloudflare compresses automatically at the edge
-        const finalBuf = rawBuf;
-        const encoding = 'none';
+        const { data: finalBuf, encoding } = COMPRESSIBLE_EXT.has(ext) ? await gzipBuffer(rawBuf) : { data: rawBuf, encoding: 'none' };
         const httpMetadata = { contentType: MIME[ext] };
+        if (encoding === 'gzip') httpMetadata.contentEncoding = 'gzip';
         await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/${safeName}`, finalBuf, { httpMetadata });
         if (ext === 'html' && safeName.toLowerCase() !== 'index.html') {
           await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/index.html`, finalBuf, { httpMetadata });
@@ -728,7 +793,23 @@ self.addEventListener('fetch', (e) => {
         return json({ summary: { totalUsd: total?.totalUsd || 0, availableUsd: Math.max(0, (total?.totalUsd || 0) - (paidOut?.s || 0)), impressions: total?.impressions || 0, revSharePercent: Number(await getSetting(env, 'rev_share_percent', '70')) }, byGame, payouts });
       }
 
-      // V5: Dev Error Telemetry Viewer
+      // V5.5: Workers AI Arabic Game Description & English Title Generator
+      if (path === '/api/dev/ai/describe' && method === 'POST') {
+        const b = await readJson(req);
+        const title = String(b?.titleAr || '').trim().slice(0, 80);
+        const category = String(b?.category || 'arcade');
+        if (!title) return err('invalid', 'اكتب اسم اللعبة أولاً', 400);
+        const out = await runWorkersAI(
+          env,
+          'أنت كاتب محتوى ألعاب عربي محترف. اكتب وصفاً جذاباً ومختصراً للعبة HTML5 بالعربية (3 جمل كحد أقصى) يتضمن فكرة اللعبة وطريقة اللعب بدون مقدمات.',
+          `اسم اللعبة: ${title}\nالتصنيف: ${category}`,
+          180
+        );
+        if (!out.ok) return err('ai_unavailable', out.error, 503);
+        return json({ descriptionAr: out.text });
+      }
+
+            // V5: Dev Error Telemetry Viewer
       const devErrM = path.match(/^\/api\/dev\/games\/([^/]+)\/errors$/);
       if (devErrM && method === 'GET') {
         const own = await env.DB.prepare('SELECT id FROM games WHERE id = ? AND developer_id = ?').bind(devErrM[1], u.id).first();
@@ -795,6 +876,7 @@ self.addEventListener('fetch', (e) => {
             ? env.DB.prepare(`UPDATE games SET status = 'live', active_version_id = ?, updated_at = ? WHERE id = ?`).bind(ver.id, ts, ver.game_id)
             : env.DB.prepare(`UPDATE games SET status = ?, updated_at = ? WHERE id = ?`).bind(b.decision, ts, ver.game_id)
         ]);
+        await invalidateCatalogCache(env);
         await logAudit(env, u.id, `review_${b.decision}`, 'game_version', ver.id, { gameId: ver.game_id });
         return json({ ok: true });
       }
@@ -846,9 +928,25 @@ self.addEventListener('fetch', (e) => {
           if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
         }
         if (stmts.length) await env.DB.batch(stmts);
+        await invalidateCatalogCache(env);
         return json({ ok: true });
       }
-      // V5: Admin Game Reports Queue
+      // V5.5: Workers AI Review & Content Moderation Assistant
+      if (path === '/api/admin/ai/moderate' && method === 'POST') {
+        const b = await readJson(req);
+        const text = String(b?.text || '').trim().slice(0, 600);
+        if (!text) return err('empty', 'أدخل نصاً للفحص', 400);
+        const out = await runWorkersAI(
+          env,
+          'أنت مراجع جودة وأمان لمنصة ألعاب عربية. قيّم النص التالي في سطرين فقط: هل هو مناسب للنشر؟ وهل فيه ملاحظات تحسين؟',
+          text,
+          140
+        );
+        if (!out.ok) return err('ai_unavailable', out.error, 503);
+        return json({ verdict: out.text });
+      }
+
+            // V5: Admin Game Reports Queue
       if (path === '/api/admin/reports' && method === 'GET') {
         const { results } = await env.DB.prepare(
           `SELECT r.*, g.title_ar FROM game_reports r LEFT JOIN games g ON g.id = r.game_id ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`
@@ -917,5 +1015,21 @@ self.addEventListener('fetch', (e) => {
     }
 
     return new Response('Not found', { status: 404 });
+  },
+
+  // Cloudflare Cron Trigger: daily cleanup to keep D1 & KV inside Free Tier limits
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      const ts = nowSec();
+      try {
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at < ?').bind(ts),
+          env.DB.prepare('DELETE FROM game_errors WHERE created_at < ?').bind(ts - 14 * 86400),
+          env.DB.prepare('DELETE FROM chat_messages WHERE created_at < ?').bind(ts - 30 * 86400)
+        ]);
+      } catch (_) {}
+      await invalidateCatalogCache(env);
+      await getCachedLiveCatalog(env).catch(() => {});
+    })());
   }
 };
