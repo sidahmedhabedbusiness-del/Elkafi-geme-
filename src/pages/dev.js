@@ -63,7 +63,7 @@ export function renderDevPage() {
               </div>
               <div class="field"><label>رقم الإصدار</label><input class="input" id="gVer" value="1.0.0" /></div>
             </div>
-            <div class="field"><label>وصف اللعبة وطريقة اللعب</label><textarea class="textarea" id="gDesc" placeholder="اشرح للاعب كيف يلعب وأهم مميزات اللعبة..."></textarea></div>
+            <div class="field"><div class="row" style="justify-content:space-between;margin-bottom:5px;"><label style="margin:0;">وصف اللعبة وطريقة اللعب</label><button class="btn btn-soft btn-sm" type="button" id="aiDescBtn">توليد الوصف بالذكاء الاصطناعي</button></div><textarea class="textarea" id="gDesc" placeholder="اشرح للاعب كيف يلعب وأهم مميزات اللعبة..."></textarea></div>
 
             <div class="grid-2">
               <div class="field">
@@ -164,13 +164,12 @@ export function renderDevPage() {
             <button class="btn btn-soft btn-sm" type="button" data-devsize="360x640">هاتف عمودي</button>
             <button class="btn btn-soft btn-sm" type="button" data-devsize="640x360">هاتف أفقي</button>
             <button class="btn btn-soft btn-sm" type="button" data-devsize="100%x520">كمبيوتر</button>
-            <a class="btn btn-primary btn-sm" id="simOpenLink" target="_blank" rel="noopener" href="#">فتح مباشر</a>
+            <a class="btn btn-soft btn-sm" id="simOpenNew" target="_blank" rel="noopener">فتح مباشر</a>
             <button class="btn btn-danger btn-sm" type="button" id="simCloseBtn">إغلاق</button>
           </div>
         </div>
-        <div id="simUrlHint" dir="ltr" style="font-size:11px;color:var(--muted);margin-bottom:8px;word-break:break-all;background:var(--surface-2);padding:6px 10px;border-radius:8px;border:1px solid var(--border);display:none;"></div>
-        <div style="display:flex;justify-content:center;background:#0f172a;border-radius:14px;padding:10px;overflow:auto;">
-          <iframe id="simFrame" style="width:100%;height:520px;border:0;border-radius:10px;background:#ffffff;" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-popups"></iframe>
+        <div style="display:flex;justify-content:center;background:#000;border-radius:14px;padding:10px;overflow:auto;">
+          <iframe id="simFrame" style="width:100%;height:520px;border:0;border-radius:10px;background:#111520;" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe>
         </div>
       </div>
     </div>
@@ -394,6 +393,20 @@ export function renderDevPage() {
       }
       $('resetFormBtn').addEventListener('click', resetForm);
 
+      $('aiDescBtn').addEventListener('click', async () => {
+        const titleAr = $('gTitleAr').value.trim();
+        if (!titleAr) return window.ekgToast('اكتب اسم اللعبة أولاً');
+        const btn = $('aiDescBtn');
+        btn.disabled = true;
+        const orig = btn.textContent;
+        btn.textContent = 'جاري التوليد...';
+        try {
+          const d = await window.ekgApi('/api/dev/ai/describe', { method: 'POST', body: { titleAr, category: $('gCat').value } });
+          if (d.descriptionAr) { $('gDesc').value = d.descriptionAr; window.ekgToast('تم توليد الوصف بالذكاء الاصطناعي'); }
+        } catch (err) { window.ekgToast(err.message); }
+        finally { btn.disabled = false; btn.textContent = orig; }
+      });
+
       $('gameForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = $('saveGameBtn');
@@ -465,10 +478,8 @@ export function renderDevPage() {
           try {
             const d = await window.ekgApi('/api/dev/games/' + prev.dataset.prev + '/preview');
             $('simTitle').textContent = d.titleAr || 'معاينة';
-            $('simOpenLink').href = d.previewUrl || '#';
-            $('simUrlHint').textContent = d.previewUrl || '';
-            $('simUrlHint').style.display = d.previewUrl ? 'block' : 'none';
             $('simFrame').src = d.previewUrl;
+            $('simOpenNew').href = d.previewUrl;
             $('simFrame').style.width = '100%';
             $('simFrame').style.height = '520px';
             $('simModal').classList.add('open');
@@ -480,8 +491,6 @@ export function renderDevPage() {
           const g = myGames.find((x) => x.id === ed.dataset.edit);
           if (!g) return;
           $('editGameId').value = g.id;
-          lastCreatedGameId = g.id;
-          lastVersionId = g.latest_version_id || g.active_version_id || '';
           $('formHeading').textContent = 'تعديل: ' + g.title_ar;
           $('gTitleAr').value = g.title_ar || '';
           $('gTitleEn').value = g.title_en || '';
