@@ -17,6 +17,12 @@ database_id = "a87249e8-2dd1-4fac-a550-84b91825660a"
 binding = "GAMES_BUCKET"
 bucket_name = "elkafi-games"
 
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["0 3 * * *"]
+
 [[kv_namespaces]]
 binding = "CACHE"
 id = "09540514ce054cd79d0fff5385ae4e97"
