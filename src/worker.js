@@ -39,7 +39,8 @@ async function ensureV5Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_reports (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, user_id TEXT, reason TEXT NOT NULL, details TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'open', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_errors (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, message TEXT NOT NULL, source TEXT DEFAULT '', line INTEGER DEFAULT 0, user_agent TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_streaks (user_id TEXT PRIMARY KEY, current_streak INTEGER NOT NULL DEFAULT 0, longest_streak INTEGER NOT NULL DEFAULT 0, last_play_day TEXT DEFAULT '', total_sessions INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`)
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS custom_ads (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', image_url TEXT DEFAULT '', cta_text TEXT DEFAULT 'زيارة الرابط', cta_url TEXT DEFAULT '', ad_type TEXT NOT NULL DEFAULT 'image', placement TEXT NOT NULL DEFAULT 'interstitial', html_code TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`)
     ]);
     v5SchemaReady = true;
   } catch (_) {}
@@ -232,7 +233,16 @@ export default {
     if (path.startsWith('/api/')) await ensureV5Schema(env);
     const method = req.method;
 
-    // Serve uploaded covers
+    // Serve uploaded ad images from R2
+    const adMediaMatch = path.match(/^\/media\/ads\/([^/]+)$/);
+    if (adMediaMatch && method === 'GET') {
+      const obj = await env.GAMES_BUCKET.get(`ads/${adMediaMatch[1]}`);
+      if (!obj) return new Response('Not found', { status: 404 });
+      const ext = (adMediaMatch[1].split('.').pop() || 'webp').toLowerCase();
+      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/webp', 'Cache-Control': 'public, max-age=604800' } });
+    }
+
+        // Serve uploaded covers
     const mediaMatch = path.match(/^\/media\/covers\/([^/]+)\/([^/]+)$/);
     if (mediaMatch && method === 'GET') {
       const obj = await env.GAMES_BUCKET.get(`covers/${mediaMatch[1]}/${mediaMatch[2]}`);
@@ -349,6 +359,27 @@ self.addEventListener('fetch', (e) => {
       );
       if (!out.ok) return err('ai_unavailable', out.error, 503);
       return json({ recommendation: out.text });
+    }
+
+        // V5.6: Public Custom & AdSense Ad Delivery + Event Tracking
+    if (path === '/api/ads/active' && method === 'GET') {
+      const placement = String(url.searchParams.get('placement') || 'interstitial');
+      const adsEnabled = (await getSetting(env, 'ads_enabled', 'true')) !== 'false';
+      if (!adsEnabled) return json({ ad: null });
+      const { results } = await env.DB.prepare(
+        `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code FROM custom_ads WHERE is_active = 1 AND placement = ? ORDER BY created_at DESC LIMIT 10`
+      ).bind(placement).all().catch(() => ({ results: [] }));
+      const list = results || [];
+      if (!list.length) return json({ ad: null });
+      const pick = list[Math.floor(Math.random() * list.length)];
+      return json({ ad: pick });
+    }
+    const adEvM = path.match(/^\/api\/ads\/([^/]+)\/event$/);
+    if (adEvM && method === 'POST') {
+      const b = await readJson(req);
+      const col = b?.type === 'click' ? 'clicks' : 'impressions';
+      await env.DB.prepare(`UPDATE custom_ads SET ${col} = ${col} + 1 WHERE id = ?`).bind(adEvM[1]).run().catch(() => {});
+      return json({ ok: true });
     }
 
         if (path === '/api/health') {
@@ -924,7 +955,7 @@ self.addEventListener('fetch', (e) => {
       }
       if (path === '/api/admin/settings' && method === 'PUT') {
         const b = await readJson(req); const ts = nowSec(); const stmts = [];
-        for (const k of ['ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode', 'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd', 'featured_game_id', 'announcement_text', 'feature_flags']) {
+        for (const k of ['ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode', 'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd', 'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id']) {
           if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
         }
         if (stmts.length) await env.DB.batch(stmts);
@@ -944,6 +975,50 @@ self.addEventListener('fetch', (e) => {
         );
         if (!out.ok) return err('ai_unavailable', out.error, 503);
         return json({ verdict: out.text });
+      }
+
+            // V5.6: Admin Ad Manager (Custom Image/CTA Ads + Google AdSense/HTML Units)
+      if (path === '/api/admin/ads' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM custom_ads ORDER BY created_at DESC LIMIT 50').all().catch(() => ({ results: [] }));
+        return json({ ads: results || [] });
+      }
+      if (path === '/api/admin/upload/ad-image' && method === 'POST') {
+        const fd = await req.formData();
+        const file = fd.get('file') || fd.get('image');
+        if (!file || typeof file === 'string') return err('invalid_upload', 'ملف صورة الإعلان مطلوب', 400);
+        const ext = (file.name.split('.').pop() || 'webp').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) return err('invalid_type', 'صيغة غير مدعومة', 400);
+        const fn = `${uid()}.${ext}`;
+        await env.GAMES_BUCKET.put(`ads/${fn}`, await file.arrayBuffer(), { httpMetadata: { contentType: MIME[ext] || 'image/webp' } });
+        return json({ ok: true, url: `/media/ads/${fn}` });
+      }
+      if (path === '/api/admin/ads' && method === 'POST') {
+        const b = await readJson(req);
+        const title = String(b?.title || '').trim().slice(0, 100);
+        if (!title) return err('invalid', 'أدخل عنوان الإعلان', 400);
+        const adType = b?.adType === 'adsense' ? 'adsense' : 'image';
+        const placement = ['interstitial', 'rewarded', 'banner_home', 'banner_play'].includes(b?.placement) ? b.placement : 'interstitial';
+        const id = uid();
+        await env.DB.prepare(
+          `INSERT INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`
+        ).bind(
+          id, title, String(b?.description || '').slice(0, 260), String(b?.imageUrl || '').slice(0, 400),
+          String(b?.ctaText || 'زيارة الرابط').slice(0, 40), String(b?.ctaUrl || '').slice(0, 400),
+          adType, placement, String(b?.htmlCode || '').slice(0, 4000), nowSec()
+        ).run();
+        await logAudit(env, u.id, 'ad_create', 'custom_ad', id, { title, adType, placement });
+        return json({ ok: true, id }, 201);
+      }
+      const adIdM = path.match(/^\/api\/admin\/ads\/([^/]+)$/);
+      if (adIdM && method === 'PUT') {
+        const b = await readJson(req);
+        const active = b?.isActive ? 1 : 0;
+        await env.DB.prepare('UPDATE custom_ads SET is_active = ? WHERE id = ?').bind(active, adIdM[1]).run();
+        return json({ ok: true });
+      }
+      if (adIdM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM custom_ads WHERE id = ?').bind(adIdM[1]).run();
+        return json({ ok: true });
       }
 
             // V5: Admin Game Reports Queue
