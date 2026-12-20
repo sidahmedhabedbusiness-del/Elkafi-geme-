@@ -106,8 +106,11 @@ export function renderPlayPage() {
       </div>
       <div id="adOverlay" style="display:none;position:absolute;inset:0;z-index:20;background:rgba(7,9,14,.94);color:#f4f6f9;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;">
         <span class="badge badge-gold" id="adKindBadge">فاصل إعلاني</span>
+        <img id="adOvImg" alt="" style="display:none;max-width:320px;max-height:170px;border-radius:14px;object-fit:cover;border:1px solid rgba(255,255,255,.15);" />
         <strong id="adTitleText" style="font-size:18px;">إعلان الكافي للألعاب</strong>
-        <p id="adSubText" style="font-size:13px;color:#98a2b3;">سيعود اللعب بعد انتهاء العد التنازلي...</p>
+        <p id="adSubText" style="font-size:13px;color:#98a2b3;max-width:360px;">سيعود اللعب بعد انتهاء العد التنازلي...</p>
+        <div id="adOvHtml" style="display:none;max-width:340px;"></div>
+        <a class="btn btn-soft btn-sm" id="adCtaBtn" target="_blank" rel="noopener" style="display:none;"></a>
         <div id="adTimerNum" style="font-size:44px;font-weight:900;color:#d4a853;">3</div>
         <button class="btn btn-primary btn-sm" type="button" id="adSkipBtn" disabled>متابعة اللعب</button>
       </div>
@@ -128,6 +131,7 @@ export function renderPlayPage() {
       </div>
     </div>
 
+    <div id="playBannerSlot" style="display:none;margin-top:14px;"></div>
     <div class="grid-2" style="margin-top:14px;">
       <section class="card">
         <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">تقييمات اللاعبين</h2>
@@ -269,6 +273,29 @@ export function renderPlayPage() {
           let secs = kind === 'rewarded' ? 5 : 3;
           badge.textContent = kind === 'rewarded' ? 'إعلان بمكافأة' : 'فاصل إعلاني';
           sub.textContent = kind === 'rewarded' ? 'أكمل المشاهدة للحصول على مكافأتك داخل اللعبة' : 'سيعود اللعب خلال ثوانٍ قليلة';
+          $('adOvImg').style.display = 'none';
+          $('adCtaBtn').style.display = 'none';
+          $('adOvHtml').style.display = 'none';
+          window.ekgApi('/api/ads/active?placement=' + (kind === 'rewarded' ? 'rewarded' : 'interstitial')).then((r) => {
+            const ad = r && r.ad;
+            if (!ad) return;
+            fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
+            $('adTitleText').textContent = ad.title || 'إعلان';
+            if (ad.description) sub.textContent = ad.description;
+            if (ad.ad_type === 'adsense' && ad.html_code) {
+              $('adOvHtml').style.display = 'block';
+              $('adOvHtml').innerHTML = ad.html_code;
+            } else {
+              if (ad.image_url) { $('adOvImg').src = ad.image_url; $('adOvImg').style.display = 'block'; }
+              if (ad.cta_url) {
+                const c = $('adCtaBtn');
+                c.textContent = ad.cta_text || 'زيارة الرابط';
+                c.href = ad.cta_url;
+                c.style.display = 'inline-flex';
+                c.onclick = () => fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
+              }
+            }
+          }).catch(() => {});
           skip.disabled = true;
           num.textContent = String(secs);
           ov.style.display = 'flex';
@@ -546,6 +573,29 @@ export function renderPlayPage() {
         try {
           await window.ekgApi('/api/ratings/helpful', { method: 'POST', body: { gameId: gid, ratingUserId: b.dataset.helpful } });
           loadRatings();
+
+      // Load optional sponsor/AdSense banner below player
+      window.ekgApi('/api/ads/active?placement=banner_play').then((r) => {
+        const ad = r && r.ad;
+        if (!ad) return;
+        fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
+        const slot = $('playBannerSlot');
+        slot.style.display = 'block';
+        if (ad.ad_type === 'adsense' && ad.html_code) {
+          slot.innerHTML = '<div class="card" style="text-align:center;">' + ad.html_code + '</div>';
+        } else {
+          slot.innerHTML = '<div class="card"><div class="row" style="justify-content:space-between;">' +
+            '<div class="row" style="flex:1;min-width:200px;">' +
+            (ad.image_url ? '<img src="' + window.ekgEsc(ad.image_url) + '" alt="" style="width:72px;height:52px;object-fit:cover;border-radius:10px;" />' : '') +
+            '<div><span class="badge badge-gold" style="margin-bottom:3px;">إعلان</span><div style="font-weight:800;font-size:14px;">' + window.ekgEsc(ad.title) + '</div>' +
+            (ad.description ? '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(ad.description) + '</div>' : '') + '</div></div>' +
+            (ad.cta_url ? '<a class="btn btn-primary btn-sm" id="playBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(ad.cta_url) + '">' + window.ekgEsc(ad.cta_text || 'زيارة') + '</a>' : '') +
+            '</div></div>';
+          const c = $('playBannerCta');
+          if (c) c.onclick = () => fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
+        }
+      }).catch(() => {});
+
         } catch (err) { window.ekgToast(err.message); }
       });
       $('rateForm').addEventListener('submit', async (e) => {

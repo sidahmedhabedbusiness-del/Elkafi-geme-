@@ -23,6 +23,7 @@ export function renderAdminPage() {
         <button class="tab-btn active" type="button" data-tab="reviews">المراجعة</button>
         <button class="tab-btn" type="button" data-tab="devreqs">طلبات المطورين</button>
         <button class="tab-btn" type="button" data-tab="reports">البلاغات</button>
+        <button class="tab-btn" type="button" data-tab="ads">الإعلانات</button>
         <button class="tab-btn" type="button" data-tab="payouts">المدفوعات</button>
         <button class="tab-btn" type="button" data-tab="settings">الإعدادات والسجل</button>
       </div>
@@ -49,6 +50,68 @@ export function renderAdminPage() {
         <div id="reportsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
       </section>
 
+      
+      <section class="tab-panel" id="tab-ads">
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">إضافة إعلان جديد (صورة + رابط أو Google AdSense)</h2>
+            <form id="adForm">
+              <div class="grid-2">
+                <div class="field">
+                  <label>نوع الإعلان</label>
+                  <select class="select" id="adType">
+                    <option value="image">إعلان مخصص (صورة + وصف + زر رابط)</option>
+                    <option value="adsense">منصة إعلانات (Google AdSense / كود HTML)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>مكان الظهور</label>
+                  <select class="select" id="adPlacement">
+                    <option value="interstitial">فاصل إعلاني بين الجولات (Interstitial)</option>
+                    <option value="rewarded">إعلان بمكافأة (Rewarded)</option>
+                    <option value="banner_home">بانر في الرئيسية</option>
+                    <option value="banner_play">بانر أسفل اللعبة</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field"><label>عنوان الإعلان</label><input class="input" id="adTitle" required placeholder="مثال: جرّب منصة الكافي لمواقع المتاجر" /></div>
+
+              <div id="adImageFields">
+                <div class="field"><label>وصف الإعلان</label><textarea class="textarea" id="adDesc" placeholder="وصف مختصر وجذاب للإعلان..."></textarea></div>
+                <div class="grid-2">
+                  <div class="field"><label>نص زر الرابط</label><input class="input" id="adCtaText" value="زيارة الرابط" /></div>
+                  <div class="field"><label>رابط الإعلان (URL)</label><input class="input" id="adCtaUrl" type="url" placeholder="https://elkafi.app" /></div>
+                </div>
+                <div class="field">
+                  <label>صورة الإعلان (تُضغط تلقائياً إلى WebP)</label>
+                  <input class="input" id="adImgFile" type="file" accept="image/*" />
+                  <img id="adImgPrev" alt="" style="display:none;margin-top:8px;max-height:130px;border-radius:12px;border:1px solid var(--border);object-fit:cover;width:100%;" />
+                </div>
+              </div>
+
+              <div id="adCodeFields" style="display:none;">
+                <div class="field">
+                  <label>كود Google AdSense أو وحدة الإعلان (HTML)</label>
+                  <textarea class="textarea" id="adHtmlCode" dir="ltr" placeholder="<ins class='adsbygoogle' ...></ins>"></textarea>
+                </div>
+              </div>
+
+              <button class="btn btn-primary" type="submit" id="adSaveBtn" style="width:100%;">نشر الإعلان</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">معاينة سريعة وإرشاد</h2>
+            <div style="font-size:12.5px;color:var(--muted);line-height:1.8;">
+              <p>• <strong>الإعلانات المخصصة:</strong> ممتازة للترويج لـ <code>elkafi.app</code> أو للرعاة المحليين (بنكيلي/متاجر/مطورين) بدون أي عمولة وسيط.</p>
+              <p>• <strong>Google AdSense:</strong> اختر «منصة إعلانات»، ألصق كود الوحدة الإعلانية، وضع معرّف الناشر (<code>ca-pub-...</code>) في تبويب الإعدادات.</p>
+              <p>• تتبّع <strong>الظهور والنقرات ونسبة CTR%</strong> يعمل تلقائياً في قاعدة D1.</p>
+            </div>
+          </div>
+        </div>
+        <div id="adsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">لا توجد إعلانات مضافة بعد</div></div>
+      </section>
+
       <section class="tab-panel" id="tab-payouts">
         <div id="payoutsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
       </section>
@@ -62,6 +125,7 @@ export function renderAdminPage() {
                 <label>اللعبة المميزة في البانر الرئيسي (Spotlight)</label>
                 <select class="select" id="setFeatured"><option value="">تلقائي (الأكثر لعباً)</option></select>
               </div>
+              <div class="field"><label>معرّف Google AdSense (اختياري)</label><input class="input" id="setAdsenseId" dir="ltr" placeholder="ca-pub-XXXXXXXXXXXXXXXX" /></div>
               <div class="field">
                 <label>شريط الإعلان العلوي (اتركه فارغاً لإخفائه)</label>
                 <input class="input" id="setAnnouncement" placeholder="مثال: تم إطلاق تحديات الأسبوع الجديد!" />
@@ -120,7 +184,7 @@ export function renderAdminPage() {
       });
 
       async function loadAll() {
-        const [ov, rv, dr, rp, po, st, au, gm] = await Promise.all([
+        const [ov, rv, dr, rp, po, st, au, gm, adRes] = await Promise.all([
           window.ekgApi('/api/admin/overview').catch(() => ({ stats: {} })),
           window.ekgApi('/api/admin/reviews').catch(() => ({ reviews: [] })),
           window.ekgApi('/api/admin/developer-requests').catch(() => ({ requests: [] })),
@@ -128,7 +192,8 @@ export function renderAdminPage() {
           window.ekgApi('/api/admin/payouts').catch(() => ({ payouts: [] })),
           window.ekgApi('/api/admin/settings').catch(() => ({ settings: {} })),
           window.ekgApi('/api/admin/audit').catch(() => ({ logs: [] })),
-          window.ekgApi('/api/admin/games').catch(() => ({ games: [] }))
+          window.ekgApi('/api/admin/games').catch(() => ({ games: [] })),
+          window.ekgApi('/api/admin/ads').catch(() => ({ ads: [] }))
         ]);
 
         const s = ov.stats || {};
@@ -192,6 +257,23 @@ export function renderAdminPage() {
         const gamesList = gm.games || [];
         $('setFeatured').innerHTML = '<option value="">تلقائي (الأكثر لعباً)</option>' +
           gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
+
+        const adsArr = (adRes && adRes.ads) || [];
+        const plMap = { interstitial: 'فاصل إعلاني', rewarded: 'بمكافأة', banner_home: 'بانر الرئيسية', banner_play: 'بانر اللعبة' };
+        $('adsList').innerHTML = adsArr.length ? adsArr.map((a) => {
+          const ctr = a.impressions ? ((a.clicks / a.impressions) * 100).toFixed(1) : '0.0';
+          return '<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start;">' +
+            '<div class="row" style="flex:1;min-width:220px;">' +
+            (a.image_url ? '<img src="' + window.ekgEsc(a.image_url) + '" alt="" style="width:74px;height:52px;object-fit:cover;border-radius:10px;" />' : '') +
+            '<div><strong>' + window.ekgEsc(a.title) + '</strong> <span class="badge badge-gold">' + (a.ad_type === 'adsense' ? 'AdSense/HTML' : 'صورة+رابط') + '</span> <span class="badge">' + (plMap[a.placement] || a.placement) + '</span>' +
+            '<div style="font-size:12px;color:var(--muted);margin-top:3px;">ظهور: ' + (a.impressions || 0) + ' • نقرات: ' + (a.clicks || 0) + ' • CTR: ' + ctr + '%</div></div></div>' +
+            '<div class="row">' +
+            '<button class="btn ' + (a.is_active ? 'btn-soft' : 'btn-ok') + ' btn-sm" type="button" data-adtoggle="' + (a.is_active ? '0' : '1') + '" data-id="' + a.id + '">' + (a.is_active ? 'إيقاف' : 'تفعيل') + '</button>' +
+            '<button class="btn btn-danger btn-sm" type="button" data-addel="' + a.id + '">حذف</button>' +
+            '</div></div></div>';
+        }).join('') : '<div class="card empty">لا توجد إعلانات مضافة بعد</div>';
+
+        $('setAdsenseId').value = cfg.adsense_client_id || '';
         $('setFeatured').value = cfg.featured_game_id || '';
         $('setAnnouncement').value = cfg.announcement_text || '';
         $('setShare').value = cfg.rev_share_percent || '70';
@@ -225,7 +307,70 @@ export function renderAdminPage() {
             });
             $('quickNote').value = '';
             window.ekgToast('تم تنفيذ القرار');
-            await loadAll();
+      
+      let adImgBlob = null;
+      $('adType').addEventListener('change', () => {
+        const isCode = $('adType').value === 'adsense';
+        $('adImageFields').style.display = isCode ? 'none' : 'block';
+        $('adCodeFields').style.display = isCode ? 'block' : 'none';
+      });
+      $('adImgFile').addEventListener('change', async () => {
+        adImgBlob = null;
+        const f = $('adImgFile').files[0];
+        if (!f) { $('adImgPrev').style.display = 'none'; return; }
+        const u = URL.createObjectURL(f);
+        $('adImgPrev').src = u;
+        $('adImgPrev').style.display = 'block';
+        try {
+          const img = new Image();
+          img.src = u;
+          await new Promise((r, j) => { img.onload = r; img.onerror = j; });
+          const sc = Math.min(1, 960 / img.width);
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * sc);
+          c.height = Math.round(img.height * sc);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8));
+          if (b) adImgBlob = b;
+        } catch {}
+      });
+      $('adForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('adSaveBtn');
+        btn.disabled = true;
+        try {
+          let imageUrl = '';
+          const adType = $('adType').value;
+          if (adType === 'image' && $('adImgFile').files[0]) {
+            const fd = new FormData();
+            const f = $('adImgFile').files[0];
+            fd.append('file', adImgBlob || new Blob([await f.arrayBuffer()], { type: f.type || 'image/png' }), adImgBlob ? 'ad.webp' : f.name);
+            const up = await window.ekgApi('/api/admin/upload/ad-image', { method: 'POST', isForm: true, body: fd });
+            imageUrl = up.url || '';
+          }
+          await window.ekgApi('/api/admin/ads', {
+            method: 'POST',
+            body: {
+              adType,
+              placement: $('adPlacement').value,
+              title: $('adTitle').value,
+              description: $('adDesc').value,
+              ctaText: $('adCtaText').value,
+              ctaUrl: $('adCtaUrl').value,
+              imageUrl,
+              htmlCode: $('adHtmlCode').value
+            }
+          });
+          $('adForm').reset();
+          $('adImgPrev').style.display = 'none';
+          adImgBlob = null;
+          window.ekgToast('تم نشر الإعلان بنجاح');
+          await loadAll();
+        } catch (err) { window.ekgToast(err.message); }
+        finally { btn.disabled = false; }
+      });
+
+      await loadAll();
           } catch (err) { window.ekgToast(err.message); }
           return;
         }
@@ -240,6 +385,20 @@ export function renderAdminPage() {
         if (rp) {
           await window.ekgApi('/api/admin/reports/' + rp.dataset.id, { method: 'PUT', body: { status: rp.dataset.rep } });
           window.ekgToast('تم تحديث البلاغ');
+          await loadAll();
+          return;
+        }
+        const adT = e.target.closest('[data-adtoggle]');
+        if (adT) {
+          await window.ekgApi('/api/admin/ads/' + adT.dataset.id, { method: 'PUT', body: { isActive: adT.dataset.adtoggle === '1' } });
+          window.ekgToast('تم تحديث حالة الإعلان');
+          await loadAll();
+          return;
+        }
+        const adD = e.target.closest('[data-addel]');
+        if (adD && confirm('حذف هذا الإعلان نهائياً؟')) {
+          await window.ekgApi('/api/admin/ads/' + adD.dataset.addel, { method: 'DELETE' });
+          window.ekgToast('تم حذف الإعلان');
           await loadAll();
           return;
         }
@@ -259,6 +418,7 @@ export function renderAdminPage() {
           await window.ekgApi('/api/admin/settings', {
             method: 'PUT',
             body: {
+              adsense_client_id: $('setAdsenseId').value.trim(),
               featured_game_id: $('setFeatured').value,
               announcement_text: $('setAnnouncement').value,
               rev_share_percent: $('setShare').value,

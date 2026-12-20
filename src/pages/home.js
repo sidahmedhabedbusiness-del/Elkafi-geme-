@@ -112,6 +112,7 @@ export function renderHomePage() {
       <span class="badge" id="countBadge">0</span>
     </div>
     <div class="games-grid" id="gamesGrid"><div class="empty">جاري التحميل...</div></div>
+    <div id="homeBannerSlot" style="display:none;margin-top:18px;"></div>
   `;
 
   const script = `
@@ -255,6 +256,28 @@ export function renderHomePage() {
       });
 
       load();
+
+      window.ekgApi('/api/ads/active?placement=banner_home').then((r) => {
+        const ad = r && r.ad;
+        if (!ad) return;
+        fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
+        const slot = document.getElementById('homeBannerSlot');
+        slot.style.display = 'block';
+        if (ad.ad_type === 'adsense' && ad.html_code) {
+          slot.innerHTML = '<div class="card" style="text-align:center;">' + ad.html_code + '</div>';
+        } else {
+          slot.innerHTML = '<div class="card"><div class="row" style="justify-content:space-between;">' +
+            '<div class="row" style="flex:1;min-width:200px;">' +
+            (ad.image_url ? '<img src="' + window.ekgEsc(ad.image_url) + '" alt="" style="width:76px;height:54px;object-fit:cover;border-radius:10px;" />' : '') +
+            '<div><span class="badge badge-gold" style="margin-bottom:3px;">إعلان مميز</span><div style="font-weight:800;font-size:14px;">' + window.ekgEsc(ad.title) + '</div>' +
+            (ad.description ? '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(ad.description) + '</div>' : '') + '</div></div>' +
+            (ad.cta_url ? '<a class="btn btn-primary btn-sm" id="homeBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(ad.cta_url) + '">' + window.ekgEsc(ad.cta_text || 'زيارة') + '</a>' : '') +
+            '</div></div>';
+          const c = document.getElementById('homeBannerCta');
+          if (c) c.onclick = () => fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
+        }
+      }).catch(() => {});
+
     })();
   `;
 
