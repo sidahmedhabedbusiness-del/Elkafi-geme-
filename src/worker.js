@@ -361,18 +361,21 @@ self.addEventListener('fetch', (e) => {
       return json({ recommendation: out.text });
     }
 
-        // V5.6: Public Custom & AdSense Ad Delivery + Event Tracking
+        // V5.7: Public Custom & AdSense Ad Delivery + Event Tracking (no-store + 'all' placement)
     if (path === '/api/ads/active' && method === 'GET') {
-      const placement = String(url.searchParams.get('placement') || 'interstitial');
+      const placement = String(url.searchParams.get('placement') || 'banner_home');
       const adsEnabled = (await getSetting(env, 'ads_enabled', 'true')) !== 'false';
-      if (!adsEnabled) return json({ ad: null });
+      if (!adsEnabled) return new Response(JSON.stringify({ ad: null, adsenseClientId: '' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      const adsenseClientId = await getSetting(env, 'adsense_client_id', '');
       const { results } = await env.DB.prepare(
-        `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code FROM custom_ads WHERE is_active = 1 AND placement = ? ORDER BY created_at DESC LIMIT 10`
+        `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code FROM custom_ads WHERE is_active = 1 AND (placement = ? OR placement = 'all') ORDER BY created_at DESC LIMIT 15`
       ).bind(placement).all().catch(() => ({ results: [] }));
       const list = results || [];
-      if (!list.length) return json({ ad: null });
-      const pick = list[Math.floor(Math.random() * list.length)];
-      return json({ ad: pick });
+      const pick = list.length ? list[Math.floor(Math.random() * list.length)] : null;
+      return new Response(JSON.stringify({ ad: pick, adsenseClientId }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+      });
     }
     const adEvM = path.match(/^\/api\/ads\/([^/]+)\/event$/);
     if (adEvM && method === 'POST') {
@@ -671,7 +674,7 @@ self.addEventListener('fetch', (e) => {
     if (path === '/api/ad/decision' && method === 'POST') {
       const b = await readJson(req);
       const type = b?.type === 'rewarded' ? 'rewarded' : 'midgame';
-      if ((await getSetting(env, 'ads_enabled', 'true')) !== 'true') return json({ show: false });
+      if ((await getSetting(env, 'ads_enabled', 'true')) === 'false') return json({ show: false });
       const cooldown = Number(await getSetting(env, 'midgame_cooldown_sec', '180'));
       const s = b?.sessionId ? await env.DB.prepare('SELECT id, game_id, last_ad_at FROM play_sessions WHERE id = ?').bind(b.sessionId).first() : null;
       const ts = nowSec();
@@ -997,8 +1000,9 @@ self.addEventListener('fetch', (e) => {
         const title = String(b?.title || '').trim().slice(0, 100);
         if (!title) return err('invalid', 'أدخل عنوان الإعلان', 400);
         const adType = b?.adType === 'adsense' ? 'adsense' : 'image';
-        const placement = ['interstitial', 'rewarded', 'banner_home', 'banner_play'].includes(b?.placement) ? b.placement : 'interstitial';
+        const placement = ['all', 'interstitial', 'rewarded', 'banner_home', 'banner_play'].includes(b?.placement) ? b.placement : 'banner_home';
         const id = uid();
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS custom_ads (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', image_url TEXT DEFAULT '', cta_text TEXT DEFAULT 'زيارة الرابط', cta_url TEXT DEFAULT '', ad_type TEXT NOT NULL DEFAULT 'image', placement TEXT NOT NULL DEFAULT 'banner_home', html_code TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`).run().catch(() => {});
         await env.DB.prepare(
           `INSERT INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`
         ).bind(
