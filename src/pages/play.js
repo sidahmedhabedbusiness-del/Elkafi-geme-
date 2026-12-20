@@ -5,13 +5,32 @@ export function renderPlayPage() {
   const body = `
     <style>
       .play-bar {
-        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-        margin-bottom: 10px;
+        display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
       }
+      .play-bar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .play-tools {
+        display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+      }
+      .play-tools::-webkit-scrollbar { display: none; }
+      .play-tools .btn { flex-shrink: 0; }
       .play-frame-wrap {
-        position: relative; width: 100%; height: 68vh; min-height: 360px; max-height: 760px;
-        background: #000; border: 1px solid var(--border); border-radius: 20px; overflow: hidden;
+        position: relative; width: 100%; height: 62vh; min-height: 360px; max-height: 740px;
+        background: #0d111a; border: 1px solid var(--border); border-radius: 20px; overflow: hidden;
       }
+      .play-loader {
+        position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center;
+        background: #0d111a; color: #f4f6f9;
+      }
+      .play-loader.hide { display: none; }
+      .play-spin {
+        width: 34px; height: 34px; border-radius: 50%;
+        border: 3px solid rgba(212,168,83,.22); border-top-color: #d4a853;
+        animation: ekspin .8s linear infinite;
+      }
+      @keyframes ekspin { to { transform: rotate(360deg); } }
+      @media (max-width: 819px) { .chat-fab { display: none !important; } }
       .play-frame-wrap.theater {
         position: fixed; inset: 0; z-index: 70; height: 100vh; max-height: none; border-radius: 0; border: 0;
       }
@@ -55,22 +74,29 @@ export function renderPlayPage() {
     </div>
 
     <div class="play-bar">
-      <div class="row">
-        <a class="btn btn-soft btn-sm" href="/home">رجوع</a>
-        <h1 id="gameTitle" style="font-size:18px;font-weight:900;">جاري التحميل...</h1>
+      <div class="play-bar-top">
+        <div class="row" style="min-width:0;flex:1;flex-wrap:nowrap;">
+          <a class="btn btn-soft btn-sm" href="/home">رجوع</a>
+          <h1 id="gameTitle" style="font-size:16.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">جاري التحميل...</h1>
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" id="fsBtn" title="F">ملء الشاشة</button>
       </div>
-      <div class="row">
+      <div class="play-tools">
         <button class="btn btn-soft btn-sm" type="button" id="muteBtn" title="M">كتم الصوت</button>
         <button class="btn btn-soft btn-sm" type="button" id="dpadBtn">أزرار لمس</button>
         <button class="btn btn-soft btn-sm" type="button" id="orientBtn">تدوير</button>
         <button class="btn btn-soft btn-sm" type="button" id="offlineBtn">حفظ أوفلاين</button>
         <button class="btn btn-soft btn-sm" type="button" id="reloadBtn" title="R">إعادة</button>
         <button class="btn btn-soft btn-sm" type="button" id="theaterBtn" title="T">سينما</button>
-        <button class="btn btn-primary btn-sm" type="button" id="fsBtn" title="F">ملء الشاشة</button>
       </div>
     </div>
 
     <div class="play-frame-wrap" id="frameWrap">
+      <div class="play-loader" id="playLoader">
+        <div class="play-spin" id="playSpin"></div>
+        <div id="playLoadText" style="font-size:13.5px;font-weight:800;">جاري تجهيز اللعبة...</div>
+        <button class="btn btn-primary btn-sm" type="button" id="playRetryBtn" style="display:none;">إعادة المحاولة</button>
+      </div>
       <iframe class="play-frame" id="gameFrame" allow="fullscreen; gamepad; autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-popups"></iframe>
       <div class="dpad" id="virtualDpad" aria-label="أزرار التحكم باللمس">
         <button class="dp-up" type="button" data-key="ArrowUp">▲</button>
@@ -178,10 +204,9 @@ export function renderPlayPage() {
   const script = `
     (async function () {
       const params = new URLSearchParams(location.search);
-      const pathMatch = location.pathname.match(/^\/play\/([^/]+)/);
-      const gid = params.get('game') || params.get('id') || (pathMatch ? decodeURIComponent(pathMatch[1]) : '');
+      const gid = params.get('game');
       const $ = (id) => document.getElementById(id);
-      if (!gid) { $('gameTitle').textContent = 'لم يتم تحديد لعبة (تأكد من وجود ?game= في الرابط)'; return; }
+      if (!gid) { $('gameTitle').textContent = 'لم يتم تحديد لعبة'; return; }
 
       // Incoming Score Challenge Deep-Link
       const chVal = params.get('challenge');
@@ -197,20 +222,37 @@ export function renderPlayPage() {
       let gameTitle = 'اللعبة';
       let muted = false;
 
-      // Start session & load sandbox iframe
-      try {
-        const s = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/session', { method: 'POST' });
-        iframeUrl = s.iframeUrl;
-        sessionId = s.sessionId || '';
-        gameTitle = s.titleAr || 'اللعبة';
-        $('gameTitle').textContent = gameTitle;
-        document.title = gameTitle + ' — الكافي للألعاب';
-        if (!iframeUrl) throw new Error('رابط تشغيل اللعبة غير متوفر');
-        $('gameFrame').src = iframeUrl;
-      } catch (err) {
-        $('gameTitle').textContent = err.message || 'تعذر تحميل اللعبة';
-        if (window.ekgToast) window.ekgToast(err.message || 'تعذر تحميل اللعبة');
+      // Start session & load sandbox iframe with clean spinner + retry
+      const frameEl = $('gameFrame');
+      frameEl.addEventListener('load', () => {
+        if (iframeUrl && frameEl.src && frameEl.src !== 'about:blank') {
+          $('playLoader').classList.add('hide');
+        }
+      });
+      async function startGameSession() {
+        $('playLoader').classList.remove('hide');
+        $('playSpin').style.display = 'block';
+        $('playRetryBtn').style.display = 'none';
+        $('playLoadText').textContent = 'جاري تجهيز اللعبة...';
+        try {
+          const s = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/session', { method: 'POST' });
+          iframeUrl = s.iframeUrl;
+          sessionId = s.sessionId || '';
+          gameTitle = s.titleAr || 'اللعبة';
+          $('gameTitle').textContent = gameTitle;
+          document.title = gameTitle + ' — الكافي للألعاب';
+          $('playLoadText').textContent = 'جاري تحميل ملفات اللعبة...';
+          frameEl.src = iframeUrl;
+          setTimeout(() => $('playLoader').classList.add('hide'), 9000);
+        } catch (err) {
+          $('gameTitle').textContent = err.message;
+          $('playSpin').style.display = 'none';
+          $('playLoadText').textContent = err.message || 'تعذر تشغيل اللعبة. تحقق من الإنترنت وحاول مجدداً.';
+          $('playRetryBtn').style.display = 'inline-flex';
+        }
       }
+      $('playRetryBtn').addEventListener('click', startGameSession);
+      await startGameSession();
 
       // Full El-Kafi PlaySDK v2.0 Host Bridge (Ads, Crash Telemetry, Cloud Save, Scores, Challenges, UI)
       function replySdk(source, sdkVer, reqId, result, error) {
