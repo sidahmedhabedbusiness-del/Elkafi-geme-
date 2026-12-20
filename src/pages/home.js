@@ -107,12 +107,12 @@ export function renderHomePage() {
       <button class="chip" type="button" data-cat="strategy">استراتيجية</button>
     </div>
 
+    <div id="homeBannerSlot" style="display:none;margin:14px 0;"></div>
     <div class="sec-head">
       <h2 id="gridHeading">الألعاب المتاحة</h2>
       <span class="badge" id="countBadge">0</span>
     </div>
     <div class="games-grid" id="gamesGrid"><div class="empty">جاري التحميل...</div></div>
-    <div id="homeBannerSlot" style="display:none;margin-top:18px;"></div>
   `;
 
   const script = `
@@ -257,14 +257,41 @@ export function renderHomePage() {
 
       load();
 
-      window.ekgApi('/api/ads/active?placement=banner_home').then((r) => {
+      function ensureAdSense(clientId) {
+        if (!clientId || document.querySelector('script[data-ekg-adsense]')) return;
+        const s = document.createElement('script');
+        s.async = true;
+        s.crossOrigin = 'anonymous';
+        s.dataset.ekgAdsense = '1';
+        s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(clientId);
+        document.head.appendChild(s);
+      }
+      function injectAdHtml(el, html) {
+        el.innerHTML = '';
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        Array.from(tmp.childNodes).forEach((node) => {
+          if (node.tagName === 'SCRIPT') {
+            const sc = document.createElement('script');
+            Array.from(node.attributes).forEach((at) => sc.setAttribute(at.name, at.value));
+            sc.textContent = node.textContent;
+            el.appendChild(sc);
+          } else {
+            el.appendChild(node.cloneNode(true));
+          }
+        });
+      }
+
+      fetch('/api/ads/active?placement=banner_home', { cache: 'no-store' }).then((res) => res.json()).then((r) => {
+        if (r && r.adsenseClientId) ensureAdSense(r.adsenseClientId);
         const ad = r && r.ad;
         if (!ad) return;
         fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
         const slot = document.getElementById('homeBannerSlot');
         slot.style.display = 'block';
         if (ad.ad_type === 'adsense' && ad.html_code) {
-          slot.innerHTML = '<div class="card" style="text-align:center;">' + ad.html_code + '</div>';
+          slot.innerHTML = '<div class="card" id="homeBannerCode" style="text-align:center;overflow:hidden;"></div>';
+          injectAdHtml(document.getElementById('homeBannerCode'), ad.html_code);
         } else {
           slot.innerHTML = '<div class="card"><div class="row" style="justify-content:space-between;">' +
             '<div class="row" style="flex:1;min-width:200px;">' +

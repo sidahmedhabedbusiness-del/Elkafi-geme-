@@ -67,10 +67,11 @@ export function renderAdminPage() {
                 <div class="field">
                   <label>مكان الظهور</label>
                   <select class="select" id="adPlacement">
-                    <option value="interstitial">فاصل إعلاني بين الجولات (Interstitial)</option>
-                    <option value="rewarded">إعلان بمكافأة (Rewarded)</option>
-                    <option value="banner_home">بانر في الرئيسية</option>
-                    <option value="banner_play">بانر أسفل اللعبة</option>
+                    <option value="banner_home" selected>بانر في الرئيسية (يظهر فوراً)</option>
+                    <option value="banner_play">بانر أسفل اللعبة (يظهر فوراً)</option>
+                    <option value="all">في كل الأماكن (الرئيسية + اللعبة + الفاصل)</option>
+                    <option value="interstitial">فاصل إعلاني بين الجولات (يحتاج PlaySDK)</option>
+                    <option value="rewarded">إعلان بمكافأة (يحتاج PlaySDK)</option>
                   </select>
                 </div>
               </div>
@@ -105,6 +106,7 @@ export function renderAdminPage() {
             <div style="font-size:12.5px;color:var(--muted);line-height:1.8;">
               <p>• <strong>الإعلانات المخصصة:</strong> ممتازة للترويج لـ <code>elkafi.app</code> أو للرعاة المحليين (بنكيلي/متاجر/مطورين) بدون أي عمولة وسيط.</p>
               <p>• <strong>Google AdSense:</strong> اختر «منصة إعلانات»، ألصق كود الوحدة الإعلانية، وضع معرّف الناشر (<code>ca-pub-...</code>) في تبويب الإعدادات.</p>
+              <p>• <strong>مكان الظهور:</strong> اختر «بانر في الرئيسية» أو «في كل الأماكن» ليظهر الإعلان فوراً للزوار. أما «فاصل إعلاني» و«بمكافأة» فتظهر فقط عند استدعاء اللعبة لدالة <code>PlaySDK.ad</code>.</p>
               <p>• تتبّع <strong>الظهور والنقرات ونسبة CTR%</strong> يعمل تلقائياً في قاعدة D1.</p>
             </div>
           </div>
@@ -259,7 +261,7 @@ export function renderAdminPage() {
           gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
 
         const adsArr = (adRes && adRes.ads) || [];
-        const plMap = { interstitial: 'فاصل إعلاني', rewarded: 'بمكافأة', banner_home: 'بانر الرئيسية', banner_play: 'بانر اللعبة' };
+        const plMap = { all: 'كل الأماكن', interstitial: 'فاصل إعلاني', rewarded: 'بمكافأة', banner_home: 'بانر الرئيسية', banner_play: 'بانر اللعبة' };
         $('adsList').innerHTML = adsArr.length ? adsArr.map((a) => {
           const ctr = a.impressions ? ((a.clicks / a.impressions) * 100).toFixed(1) : '0.0';
           return '<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start;">' +

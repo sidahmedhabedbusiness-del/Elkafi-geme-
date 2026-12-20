@@ -284,7 +284,8 @@ export function renderPlayPage() {
             if (ad.description) sub.textContent = ad.description;
             if (ad.ad_type === 'adsense' && ad.html_code) {
               $('adOvHtml').style.display = 'block';
-              $('adOvHtml').innerHTML = ad.html_code;
+              if (r.adsenseClientId) ensureAdSense(r.adsenseClientId);
+              injectAdHtml($('adOvHtml'), ad.html_code);
             } else {
               if (ad.image_url) { $('adOvImg').src = ad.image_url; $('adOvImg').style.display = 'block'; }
               if (ad.cta_url) {
@@ -573,29 +574,6 @@ export function renderPlayPage() {
         try {
           await window.ekgApi('/api/ratings/helpful', { method: 'POST', body: { gameId: gid, ratingUserId: b.dataset.helpful } });
           loadRatings();
-
-      // Load optional sponsor/AdSense banner below player
-      window.ekgApi('/api/ads/active?placement=banner_play').then((r) => {
-        const ad = r && r.ad;
-        if (!ad) return;
-        fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
-        const slot = $('playBannerSlot');
-        slot.style.display = 'block';
-        if (ad.ad_type === 'adsense' && ad.html_code) {
-          slot.innerHTML = '<div class="card" style="text-align:center;">' + ad.html_code + '</div>';
-        } else {
-          slot.innerHTML = '<div class="card"><div class="row" style="justify-content:space-between;">' +
-            '<div class="row" style="flex:1;min-width:200px;">' +
-            (ad.image_url ? '<img src="' + window.ekgEsc(ad.image_url) + '" alt="" style="width:72px;height:52px;object-fit:cover;border-radius:10px;" />' : '') +
-            '<div><span class="badge badge-gold" style="margin-bottom:3px;">إعلان</span><div style="font-weight:800;font-size:14px;">' + window.ekgEsc(ad.title) + '</div>' +
-            (ad.description ? '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(ad.description) + '</div>' : '') + '</div></div>' +
-            (ad.cta_url ? '<a class="btn btn-primary btn-sm" id="playBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(ad.cta_url) + '">' + window.ekgEsc(ad.cta_text || 'زيارة') + '</a>' : '') +
-            '</div></div>';
-          const c = $('playBannerCta');
-          if (c) c.onclick = () => fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
-        }
-      }).catch(() => {});
-
         } catch (err) { window.ekgToast(err.message); }
       });
       $('rateForm').addEventListener('submit', async (e) => {
@@ -610,6 +588,55 @@ export function renderPlayPage() {
         } catch (err) { window.ekgToast(err.message); }
       });
       loadRatings();
+
+      function ensureAdSense(clientId) {
+        if (!clientId || document.querySelector('script[data-ekg-adsense]')) return;
+        const s = document.createElement('script');
+        s.async = true;
+        s.crossOrigin = 'anonymous';
+        s.dataset.ekgAdsense = '1';
+        s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(clientId);
+        document.head.appendChild(s);
+      }
+      function injectAdHtml(el, html) {
+        el.innerHTML = '';
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        Array.from(tmp.childNodes).forEach((node) => {
+          if (node.tagName === 'SCRIPT') {
+            const sc = document.createElement('script');
+            Array.from(node.attributes).forEach((at) => sc.setAttribute(at.name, at.value));
+            sc.textContent = node.textContent;
+            el.appendChild(sc);
+          } else {
+            el.appendChild(node.cloneNode(true));
+          }
+        });
+      }
+
+      // Load optional sponsor/AdSense banner below player on page load
+      fetch('/api/ads/active?placement=banner_play', { cache: 'no-store' }).then((res) => res.json()).then((r) => {
+        if (r && r.adsenseClientId) ensureAdSense(r.adsenseClientId);
+        const ad = r && r.ad;
+        if (!ad) return;
+        fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
+        const slot = $('playBannerSlot');
+        slot.style.display = 'block';
+        if (ad.ad_type === 'adsense' && ad.html_code) {
+          slot.innerHTML = '<div class="card" id="playBannerCode" style="text-align:center;overflow:hidden;"></div>';
+          injectAdHtml($('playBannerCode'), ad.html_code);
+        } else {
+          slot.innerHTML = '<div class="card"><div class="row" style="justify-content:space-between;">' +
+            '<div class="row" style="flex:1;min-width:200px;">' +
+            (ad.image_url ? '<img src="' + window.ekgEsc(ad.image_url) + '" alt="" style="width:72px;height:52px;object-fit:cover;border-radius:10px;" />' : '') +
+            '<div><span class="badge badge-gold" style="margin-bottom:3px;">إعلان</span><div style="font-weight:800;font-size:14px;">' + window.ekgEsc(ad.title) + '</div>' +
+            (ad.description ? '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(ad.description) + '</div>' : '') + '</div></div>' +
+            (ad.cta_url ? '<a class="btn btn-primary btn-sm" id="playBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(ad.cta_url) + '">' + window.ekgEsc(ad.cta_text || 'زيارة') + '</a>' : '') +
+            '</div></div>';
+          const c = $('playBannerCta');
+          if (c) c.onclick = () => fetch('/api/ads/' + ad.id + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
+        }
+      }).catch(() => {});
 
       // Similar Games
       window.ekgApi('/api/games').then((d) => {
