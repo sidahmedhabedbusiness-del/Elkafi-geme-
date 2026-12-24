@@ -309,70 +309,7 @@ export function renderAdminPage() {
             });
             $('quickNote').value = '';
             window.ekgToast('تم تنفيذ القرار');
-      
-      let adImgBlob = null;
-      $('adType').addEventListener('change', () => {
-        const isCode = $('adType').value === 'adsense';
-        $('adImageFields').style.display = isCode ? 'none' : 'block';
-        $('adCodeFields').style.display = isCode ? 'block' : 'none';
-      });
-      $('adImgFile').addEventListener('change', async () => {
-        adImgBlob = null;
-        const f = $('adImgFile').files[0];
-        if (!f) { $('adImgPrev').style.display = 'none'; return; }
-        const u = URL.createObjectURL(f);
-        $('adImgPrev').src = u;
-        $('adImgPrev').style.display = 'block';
-        try {
-          const img = new Image();
-          img.src = u;
-          await new Promise((r, j) => { img.onload = r; img.onerror = j; });
-          const sc = Math.min(1, 960 / img.width);
-          const c = document.createElement('canvas');
-          c.width = Math.round(img.width * sc);
-          c.height = Math.round(img.height * sc);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8));
-          if (b) adImgBlob = b;
-        } catch {}
-      });
-      $('adForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const btn = $('adSaveBtn');
-        btn.disabled = true;
-        try {
-          let imageUrl = '';
-          const adType = $('adType').value;
-          if (adType === 'image' && $('adImgFile').files[0]) {
-            const fd = new FormData();
-            const f = $('adImgFile').files[0];
-            fd.append('file', adImgBlob || new Blob([await f.arrayBuffer()], { type: f.type || 'image/png' }), adImgBlob ? 'ad.webp' : f.name);
-            const up = await window.ekgApi('/api/admin/upload/ad-image', { method: 'POST', isForm: true, body: fd });
-            imageUrl = up.url || '';
-          }
-          await window.ekgApi('/api/admin/ads', {
-            method: 'POST',
-            body: {
-              adType,
-              placement: $('adPlacement').value,
-              title: $('adTitle').value,
-              description: $('adDesc').value,
-              ctaText: $('adCtaText').value,
-              ctaUrl: $('adCtaUrl').value,
-              imageUrl,
-              htmlCode: $('adHtmlCode').value
-            }
-          });
-          $('adForm').reset();
-          $('adImgPrev').style.display = 'none';
-          adImgBlob = null;
-          window.ekgToast('تم نشر الإعلان بنجاح');
-          await loadAll();
-        } catch (err) { window.ekgToast(err.message); }
-        finally { btn.disabled = false; }
-      });
-
-      await loadAll();
+            await loadAll();
           } catch (err) { window.ekgToast(err.message); }
           return;
         }
@@ -431,6 +368,70 @@ export function renderAdminPage() {
           });
           window.ekgToast('تم حفظ إعدادات المنصة');
         } catch (err) { window.ekgToast(err.message); }
+      });
+
+      let adImgBlob = null;
+      $('adType').addEventListener('change', () => {
+        const isCode = $('adType').value === 'adsense';
+        $('adImageFields').style.display = isCode ? 'none' : 'block';
+        $('adCodeFields').style.display = isCode ? 'block' : 'none';
+      });
+      $('adImgFile').addEventListener('change', async () => {
+        adImgBlob = null;
+        const f = $('adImgFile').files[0];
+        if (!f) { $('adImgPrev').style.display = 'none'; return; }
+        const u = URL.createObjectURL(f);
+        $('adImgPrev').src = u;
+        $('adImgPrev').style.display = 'block';
+        try {
+          const img = new Image();
+          img.src = u;
+          await new Promise((r, j) => { img.onload = r; img.onerror = j; });
+          const sc = Math.min(1, 960 / img.width);
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * sc);
+          c.height = Math.round(img.height * sc);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8));
+          if (b) adImgBlob = b;
+        } catch {}
+      });
+      $('adForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('adSaveBtn');
+        btn.disabled = true;
+        try {
+          let imageUrl = '';
+          const adType = $('adType').value;
+          if (adType === 'image' && $('adImgFile').files[0]) {
+            const fd = new FormData();
+            const f = $('adImgFile').files[0];
+            fd.append('file', adImgBlob || new Blob([await f.arrayBuffer()], { type: f.type || 'image/png' }), adImgBlob ? 'ad.webp' : f.name);
+            const up = await window.ekgApi('/api/admin/upload/ad-image', { method: 'POST', isForm: true, body: fd });
+            imageUrl = up.url || '';
+          }
+          await window.ekgApi('/api/admin/ads', {
+            method: 'POST',
+            body: {
+              adType,
+              placement: $('adPlacement').value,
+              title: $('adTitle').value,
+              description: $('adDesc').value,
+              ctaText: $('adCtaText').value,
+              ctaUrl: $('adCtaUrl').value,
+              imageUrl,
+              htmlCode: $('adHtmlCode').value
+            }
+          });
+          $('adForm').reset();
+          $('adImageFields').style.display = 'block';
+          $('adCodeFields').style.display = 'none';
+          $('adImgPrev').style.display = 'none';
+          adImgBlob = null;
+          window.ekgToast('تم نشر الإعلان بنجاح');
+          await loadAll();
+        } catch (err) { window.ekgToast(err.message); }
+        finally { btn.disabled = false; }
       });
 
       await loadAll();
