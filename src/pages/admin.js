@@ -37,6 +37,7 @@ export function renderAdminPage() {
         <button class="tab-btn" type="button" data-tab="reports">البلاغات</button>
         <button class="tab-btn" type="button" data-tab="ads">الإعلانات</button>
         <button class="tab-btn" type="button" data-tab="payouts">المدفوعات</button>
+        <button class="tab-btn" type="button" data-tab="economy">الاقتصاد والرعاة</button>
         <button class="tab-btn" type="button" data-tab="chat">الدردشة</button>
         <button class="tab-btn" type="button" data-tab="settings">الإعدادات</button>
       </div>
@@ -182,6 +183,50 @@ export function renderAdminPage() {
         <div id="admChatList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">جاري التحميل...</div></div>
       </section>
 
+      <section class="tab-panel" id="tab-economy">
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="card">
+            <h2 style="font-size:15px;font-weight:900;margin-bottom:8px;">طلبات استبدال الجوائز</h2>
+            <div id="admRedemptionsList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">لا توجد طلبات</div></div>
+          </div>
+          <div class="card">
+            <h2 style="font-size:15px;font-weight:900;margin-bottom:8px;">طلبات الإعلانات والرعاية المحلية</h2>
+            <div id="admSponsorsList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">لا توجد طلبات</div></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="font-size:15px;font-weight:900;margin-bottom:8px;">إضافة جائزة للمتجر</h2>
+            <form id="rwForm" style="margin-bottom:10px;">
+              <div class="field"><label>اسم الجائزة</label><input class="input" id="rwTitle" required /></div>
+              <div class="grid-2">
+                <div class="field"><label>النوع</label><select class="select" id="rwKind"><option value="cosmetic">عنصر رقمي</option><option value="mobile_credit">رصيد إنترنت</option><option value="cash_payout">سحب محلي</option></select></div>
+                <div class="field"><label>التكلفة (كوينز)</label><input class="input" id="rwCost" type="number" min="10" value="100" required /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>القيمة (MRU)</label><input class="input" id="rwMru" type="number" min="0" value="0" /></div>
+                <div class="field"><label>المخزون (-1 بلا حد)</label><input class="input" id="rwStock" type="number" value="-1" /></div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">إضافة للمتجر</button>
+            </form>
+            <div id="admRewardsList" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </div>
+          <div class="card">
+            <h2 style="font-size:15px;font-weight:900;margin-bottom:8px;">تسوية الأرباح الحقيقية (للمطورين)</h2>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:8px;">أدخل صافي الإيراد الفعلي المحصّل بالدولار لتوزيع حصة المطورين المؤكدة والقابلة للسحب.</p>
+            <form id="stlForm" style="margin-bottom:10px;">
+              <div class="grid-2">
+                <div class="field"><label>الشهر (YYYY-MM)</label><input class="input" id="stlMonth" dir="ltr" placeholder="2026-12" required /></div>
+                <div class="field"><label>الإيراد الفعلي ($)</label><input class="input" id="stlAmount" type="number" step="0.01" min="0.5" required /></div>
+              </div>
+              <div class="field"><label>ملاحظة</label><input class="input" id="stlNotes" placeholder="أرباح AdMob + رعاة" /></div>
+              <button class="btn btn-ok btn-sm" type="submit">تنفيذ التسوية وتوزيع الأرباح</button>
+            </form>
+            <div id="admSettlementsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="tab-panel" id="tab-settings">
         <div class="grid-2">
           <div class="card">
@@ -219,6 +264,19 @@ export function renderAdminPage() {
                 </div>
                 <div class="field"><label>Telegram Chat ID لقناة/مجموعة البطولات (اختياري — إذا تركته فارغاً سيستخدم Chat ID الإدارة)</label><input class="input" id="setTgTrnChat" dir="ltr" placeholder="@your_channel أو -100..." /></div>
                 <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">💡 بعد حفظ التوكن اضغط <strong>«تفعيل أوامر البوت»</strong> لتعمل أوامر <code>/tournaments</code> و<code>/top</code> و<code>/games</code> و<code>/me</code> و<code>/link</code> و<code>/chatid</code> داخل بوتك مباشرة!</div>
+              </div>
+              <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px;">
+                <strong style="display:block;font-size:13.5px;margin-bottom:8px;">💰 إعدادات الدفع المحلي (موريتانيا) والكوينز</strong>
+                <div class="grid-3">
+                  <div class="field"><label>بنكيلي (Bankily)</label><input class="input" id="setBankily" dir="ltr" placeholder="22XXXXXX" /></div>
+                  <div class="field"><label>سداد (Sedad)</label><input class="input" id="setSedad" dir="ltr" placeholder="22XXXXXX" /></div>
+                  <div class="field"><label>مصرفي (Masrvi)</label><input class="input" id="setMasrvi" dir="ltr" placeholder="22XXXXXX" /></div>
+                </div>
+                <div class="grid-3">
+                  <div class="field"><label>سعر الصرف (MRU/$)</label><input class="input" id="setMruRate" type="number" min="1" value="40" /></div>
+                  <div class="field"><label>مكافأة الداعي (كوينز)</label><input class="input" id="setRefInv" type="number" min="0" value="40" /></div>
+                  <div class="field"><label>مكافأة المدعو (كوينز)</label><input class="input" id="setRefFr" type="number" min="0" value="20" /></div>
+                </div>
               </div>
               <button class="btn btn-primary" type="submit" style="width:100%;">حفظ الإعدادات</button>
             </form>
@@ -415,6 +473,13 @@ export function renderAdminPage() {
         $('setTgToken').value = cfg.telegram_bot_token || '';
         $('setTgChat').value = cfg.telegram_chat_id || '';
         $('setTgTrnChat').value = cfg.telegram_tournaments_chat_id || '';
+        $('setBankily').value = cfg.pay_bankily_number || '';
+        $('setSedad').value = cfg.pay_sedad_number || '';
+        $('setMasrvi').value = cfg.pay_masrvi_number || '';
+        $('setMruRate').value = cfg.mru_per_usd || '40';
+        $('setRefInv').value = cfg.referral_bonus_coins || '40';
+        $('setRefFr').value = cfg.referral_invitee_coins || '20';
+        loadEconomy();
         $('trnGame').innerHTML = gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
         const trns = (trnRes && trnRes.tournaments) || [];
         $('admTrnList').innerHTML = trns.length ? trns.map((t) =>
@@ -588,11 +653,95 @@ export function renderAdminPage() {
               discord_webhook_url: $('setDiscord').value.trim(),
               telegram_bot_token: $('setTgToken').value.trim(),
               telegram_chat_id: $('setTgChat').value.trim(),
-              telegram_tournaments_chat_id: $('setTgTrnChat').value.trim()
+              telegram_tournaments_chat_id: $('setTgTrnChat').value.trim(),
+              pay_bankily_number: $('setBankily').value.trim(),
+              pay_sedad_number: $('setSedad').value.trim(),
+              pay_masrvi_number: $('setMasrvi').value.trim(),
+              mru_per_usd: $('setMruRate').value.trim(),
+              referral_bonus_coins: $('setRefInv').value.trim(),
+              referral_invitee_coins: $('setRefFr').value.trim()
             }
           });
           window.ekgToast('تم حفظ إعدادات المنصة');
         } catch (err) { window.ekgToast(err.message); }
+      });
+
+      // V10: Economy, Rewards, Sponsors & Real Settlements
+      async function loadEconomy() {
+        try {
+          const [rw, rd, sp, st] = await Promise.all([
+            window.ekgApi('/api/admin/rewards').catch(() => ({ items: [] })),
+            window.ekgApi('/api/admin/redemptions').catch(() => ({ redemptions: [] })),
+            window.ekgApi('/api/admin/sponsors').catch(() => ({ orders: [] })),
+            window.ekgApi('/api/admin/settlements').catch(() => ({ settlements: [] }))
+          ]);
+          const rds = rd.redemptions || [];
+          $('admRedemptionsList').innerHTML = rds.length ? rds.map((r) =>
+            '<div style="padding:9px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">' +
+            '<div class="row" style="justify-content:space-between;"><strong>' + window.ekgEsc(r.item_title) + '</strong><span class="badge">' + r.status + '</span></div>' +
+            '<div style="color:var(--muted);">' + window.ekgEsc(r.display_name || '') + ' • ' + r.coin_cost + ' كوينز • ' + window.ekgEsc(r.delivery_method + ' ' + r.destination) + '</div>' +
+            (r.status === 'pending' ? '<div class="row" style="gap:6px;margin-top:6px;"><button class="btn btn-ok btn-xs" type="button" data-rdm-dec="approved" data-rdm-id="' + r.id + '">تم التنفيذ</button><button class="btn btn-danger btn-xs" type="button" data-rdm-dec="rejected" data-rdm-id="' + r.id + '">رفض وإرجاع</button></div>' : '') +
+            '</div>'
+          ).join('') : '<div class="empty">لا توجد طلبات استبدال</div>';
+
+          const sps = sp.orders || [];
+          $('admSponsorsList').innerHTML = sps.length ? sps.map((o) =>
+            '<div style="padding:9px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">' +
+            '<div class="row" style="justify-content:space-between;"><strong>' + window.ekgEsc(o.title) + '</strong><span class="badge badge-gold">' + o.amount_mru + ' MRU • ' + o.status + '</span></div>' +
+            '<div style="color:var(--muted);">' + window.ekgEsc(o.advertiser_name + ' (' + o.contact_phone + ') • ' + o.payment_method + ' TX:' + o.tx_ref) + '</div>' +
+            (o.status === 'pending' ? '<div class="row" style="gap:6px;margin-top:6px;"><button class="btn btn-ok btn-xs" type="button" data-spn-dec="approved" data-spn-id="' + o.id + '">تأكيد وتفعيل</button><button class="btn btn-danger btn-xs" type="button" data-spn-dec="rejected" data-spn-id="' + o.id + '">رفض</button></div>' : '') +
+            '</div>'
+          ).join('') : '<div class="empty">لا توجد طلبات رعاية</div>';
+
+          const rws = rw.items || [];
+          $('admRewardsList').innerHTML = rws.map((it) =>
+            '<div class="row" style="justify-content:space-between;padding:7px;border-radius:9px;background:var(--surface-2);font-size:12.5px;">' +
+            '<span>' + window.ekgEsc(it.title_ar) + ' — ' + it.coin_cost + ' كوينز</span>' +
+            '<button class="btn btn-danger btn-xs" type="button" data-rw-del="' + it.id + '">حذف</button></div>'
+          ).join('');
+
+          const stls = st.settlements || [];
+          $('admSettlementsList').innerHTML = stls.length ? stls.map((x) =>
+            '<div class="row" style="justify-content:space-between;padding:6px 8px;border-radius:8px;background:var(--surface-2);">' +
+            '<span>' + window.ekgEsc(x.period_month) + ' • إيراد $' + Number(x.real_revenue_usd).toFixed(2) + '</span>' +
+            '<span style="color:var(--ok);">للمطورين: $' + Number(x.dev_pool_usd).toFixed(2) + '</span></div>'
+          ).join('') : '<div class="empty">لا توجد تسويات بعد</div>';
+        } catch {}
+      }
+      $('rwForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.ekgApi('/api/admin/rewards', { method: 'POST', body: { titleAr: $('rwTitle').value, kind: $('rwKind').value, coinCost: Number($('rwCost').value), mruValue: Number($('rwMru').value), stock: Number($('rwStock').value) } });
+          $('rwForm').reset(); window.ekgToast('تمت إضافة الجائزة للمتجر'); loadEconomy();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      $('stlForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!confirm('توزيع حصة المطورين المؤكدة من هذا الإيراد الحقيقي؟')) return;
+        try {
+          const r = await window.ekgApi('/api/admin/settlements', { method: 'POST', body: { periodMonth: $('stlMonth').value, realRevenueUsd: Number($('stlAmount').value), notes: $('stlNotes').value } });
+          $('stlForm').reset(); window.ekgToast('تمت التسوية! حصة المطورين: $' + r.devPoolUsd + ' (' + r.distributedDevs + ' مطور)'); loadEconomy();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      document.addEventListener('click', async (e) => {
+        const rd = e.target.closest('[data-rdm-dec]');
+        if (rd) {
+          const note = prompt('ملاحظة للاعب (اختياري):', '') || '';
+          try { await window.ekgApi('/api/admin/redemptions/' + rd.dataset.rdmId + '/decision', { method: 'POST', body: { status: rd.dataset.rdmDec, note } }); window.ekgToast('تم تحديث الطلب'); loadEconomy(); }
+          catch (err) { window.ekgToast(err.message); }
+          return;
+        }
+        const sp = e.target.closest('[data-spn-dec]');
+        if (sp) {
+          const note = prompt('ملاحظة للمعلن (اختياري):', '') || '';
+          try { await window.ekgApi('/api/admin/sponsors/' + sp.dataset.spnId + '/decision', { method: 'POST', body: { status: sp.dataset.spnDec, note } }); window.ekgToast('تم تحديث طلب الرعاية'); loadEconomy(); }
+          catch (err) { window.ekgToast(err.message); }
+          return;
+        }
+        const rwd = e.target.closest('[data-rw-del]');
+        if (rwd && confirm('حذف الجائزة من المتجر؟')) {
+          await window.ekgApi('/api/admin/rewards/' + rwd.dataset.rwDel, { method: 'DELETE' }); loadEconomy();
+        }
       });
 
       let adImgBlob = null;

@@ -458,7 +458,7 @@ export function renderDevPage() {
         const s = d.summary || {};
         $('dKpiAvail').textContent = '$' + Number(s.availableUsd || 0).toFixed(2);
         $('dKpiImpr').textContent = s.impressions || 0;
-        $('earnSummaryMeta').textContent = 'نسبة المطور: ' + (s.revSharePercent || 70) + '% • إجمالي الأرباح: $' + Number(s.totalUsd || 0).toFixed(2) + ' • الحد الأدنى للسحب: $' + (s.minPayoutUsd || 10);
+        $('earnSummaryMeta').textContent = 'المؤكد للسحب: $' + Number(s.confirmedUsd ?? s.availableUsd ?? 0).toFixed(2) + ' • التقديري (للعرض): $' + Number(s.estimatedUsd || 0).toFixed(2) + ' • دعم اللاعبين: ' + Number(s.tipCoins || 0) + ' كوينز • نسبة المطور: ' + (s.revSharePercent || 70) + '% • الحد الأدنى للسحب: $' + (s.minPayoutUsd || 10);
         const bg = d.byGame || [];
         $('earnByGame').innerHTML = bg.length ? bg.map((r) =>
           '<div class="row" style="justify-content:space-between;padding:8px 10px;border-radius:10px;background:var(--surface-2);">' +

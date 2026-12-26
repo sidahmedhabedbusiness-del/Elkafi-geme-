@@ -67,12 +67,47 @@ export function renderAccountPage() {
 
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
+        <button class="tab-btn" type="button" data-tab="rewards">المكافآت</button>
         <button class="tab-btn" type="button" data-tab="social">الأصدقاء والبطولات</button>
         <button class="tab-btn" type="button" data-tab="notifs">الإشعارات</button>
         <button class="tab-btn" type="button" data-tab="challenges">التحديات</button>
         <button class="tab-btn" type="button" data-tab="saves">الحفظ السحابي</button>
         <button class="tab-btn" type="button" data-tab="settings">الإعدادات</button>
       </div>
+
+      <section class="tab-panel" id="tab-rewards">
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="card">
+            <div style="font-size:12px;color:var(--muted);">رصيد الكافي كوينز</div>
+            <div style="font-size:30px;font-weight:900;color:var(--accent);" id="walletCoinsVal">0</div>
+            <div style="font-size:11.5px;color:var(--muted);" id="walletMetaVal">اربح الكوينز من البطولات والإحالات الموثّقة</div>
+            <div style="margin-top:10px;"><a class="btn btn-soft btn-xs" href="/sponsor">أعلن معنا / ارعَ بطولة</a></div>
+          </div>
+          <div class="card">
+            <strong style="display:block;font-size:14.5px;margin-bottom:6px;">🎁 ادعُ أصدقاءك واربح كوينز</strong>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px;" id="refStatsText">تُحتسب المكافأة بعد أن يلعب صديقك في يومين مختلفين.</div>
+            <div class="row" style="gap:6px;">
+              <code id="refCodeEl" dir="ltr" style="padding:6px 10px;border-radius:9px;background:var(--surface-2);font-weight:900;color:var(--accent);">—</code>
+              <button class="btn btn-soft btn-xs" type="button" id="refCopyBtn">نسخ الرابط</button>
+              <a class="btn btn-ok btn-xs" id="refWaBtn" target="_blank" rel="noopener">واتساب</a>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:12px;">
+          <h2 style="font-size:15px;font-weight:900;margin-bottom:10px;">متجر الجوائز والاستبدال</h2>
+          <div id="rewardsStoreList" style="display:grid;grid-template-columns:1fr;gap:8px;"><div class="empty">جاري التحميل...</div></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <strong style="display:block;font-size:14px;margin-bottom:8px;">طلبات الاستبدال</strong>
+            <div id="redemptionsList" style="display:flex;flex-direction:column;gap:7px;font-size:12.5px;"></div>
+          </div>
+          <div class="card">
+            <strong style="display:block;font-size:14px;margin-bottom:8px;">سجل الكوينز</strong>
+            <div id="coinTxList" style="display:flex;flex-direction:column;gap:7px;font-size:12px;"></div>
+          </div>
+        </div>
+      </section>
 
       <section class="tab-panel" id="tab-social">
         <div class="grid-2">
@@ -226,8 +261,13 @@ export function renderAccountPage() {
         e.preventDefault();
         try {
           const body = { email: $('email').value, password: $('password').value };
-          if (mode === 'register') body.displayName = $('displayName').value || 'لاعب';
+          if (mode === 'register') {
+            body.displayName = $('displayName').value || 'لاعب';
+            const ref = localStorage.getItem('ekg_ref_code');
+            if (ref) body.referralCode = ref;
+          }
           await window.ekgApi(mode === 'login' ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
+          if (mode === 'register') localStorage.removeItem('ekg_ref_code');
           location.reload();
         } catch (err) { window.ekgToast(err.message); }
       });
@@ -368,6 +408,79 @@ export function renderAccountPage() {
         } catch { box.textContent = 'تعذر التحقق من حالة تلجرام.'; }
       }
       loadTelegramLink();
+
+      // V10: Coins Wallet, Referrals & Rewards Store
+      async function loadWalletAndRewards() {
+        try {
+          const [w, rw] = await Promise.all([
+            window.ekgApi('/api/account/wallet'),
+            window.ekgApi('/api/rewards')
+          ]);
+          const bal = Number(w.coinsBalance || 0);
+          $('walletCoinsVal').textContent = bal.toLocaleString();
+          $('walletMetaVal').textContent = 'إجمالي ما ربحته: ' + Number(w.totalEarned || 0).toLocaleString() + ' كوينز • سعر الصرف: ' + (w.mruPerUsd || 40) + ' MRU / $';
+          const ref = w.referral || {};
+          $('refCodeEl').textContent = ref.code || '—';
+          $('refStatsText').textContent = 'دعوات: ' + (ref.totalInvited || 0) + ' (موثّقة: ' + (ref.verifiedInvited || 0) + ') • مكافأة الدعوة: +' + (ref.inviterBonusCoins || 40) + ' لك و+' + (ref.inviteeBonusCoins || 20) + ' لصديقك بعد يومَي لعب.';
+          const refUrl = ref.url || location.origin;
+          $('refWaBtn').href = 'https://wa.me/?text=' + encodeURIComponent('العب ألعاب مجانية واربح جوائز على الكافي للألعاب! سجّل من رابطي: ' + refUrl);
+          $('refCopyBtn').onclick = async () => {
+            if (navigator.clipboard) await navigator.clipboard.writeText(refUrl).catch(() => {});
+            window.ekgToast('تم نسخ رابط الدعوة');
+          };
+          const items = rw.items || [];
+          const ownedSet = new Set((w.cosmetics || []).map((c) => c.item_id));
+          $('rewardsStoreList').innerHTML = items.length ? items.map((it) => {
+            const owned = ownedSet.has(it.id);
+            const soldOut = Number(it.stock) === 0;
+            const kindLbl = { cosmetic: 'عنصر رقمي', mobile_credit: 'رصيد إنترنت', cash_payout: 'سحب محلي', vip: 'عضوية VIP' }[it.kind] || '';
+            return '<div class="row" style="justify-content:space-between;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);gap:10px;">' +
+              '<div><strong style="font-size:13.5px;">' + window.ekgEsc(it.title_ar) + '</strong> <span class="badge">' + kindLbl + '</span>' +
+              '<div style="font-size:11.5px;color:var(--muted);">' + window.ekgEsc(it.description_ar || '') + (Number(it.stock) > 0 ? (' • المتبقي: ' + it.stock) : '') + '</div></div>' +
+              (owned ? '<span class="badge badge-ok">مملوك ✓</span>'
+                : (soldOut ? '<span class="badge">نفدت</span>'
+                  : '<button class="btn btn-primary btn-xs" type="button" data-redeem-id="' + window.ekgEsc(it.id) + '" data-redeem-kind="' + window.ekgEsc(it.kind) + '" data-redeem-title="' + window.ekgEsc(it.title_ar) + '">' + it.coin_cost + ' كوينز</button>')) +
+              '</div>';
+          }).join('') : '<div class="empty">لا توجد جوائز حالياً</div>';
+
+          const stMap = { pending: 'قيد المراجعة', approved: 'تم التنفيذ ✓', rejected: 'مرفوض (أُرجع)' };
+          const reds = w.redemptions || [];
+          $('redemptionsList').innerHTML = reds.length ? reds.map((r) =>
+            '<div class="row" style="justify-content:space-between;padding:8px;border-radius:9px;background:var(--surface-2);">' +
+            '<span>' + window.ekgEsc(r.item_title) + ' (' + r.coin_cost + ')</span>' +
+            '<span class="badge ' + (r.status === 'approved' ? 'badge-ok' : (r.status === 'rejected' ? 'badge-danger' : 'badge-gold')) + '">' + (stMap[r.status] || r.status) + '</span></div>'
+          ).join('') : '<div class="empty">لا توجد طلبات استبدال</div>';
+
+          const txs = w.transactions || [];
+          $('coinTxList').innerHTML = txs.length ? txs.map((t) =>
+            '<div class="row" style="justify-content:space-between;padding:7px;border-radius:9px;background:var(--surface-2);">' +
+            '<span>' + window.ekgEsc(t.note || t.kind) + '</span>' +
+            '<strong style="color:' + (t.delta >= 0 ? 'var(--ok)' : 'var(--danger)') + ';">' + (t.delta >= 0 ? '+' : '') + t.delta + '</strong></div>'
+          ).join('') : '<div class="empty">لا توجد معاملات بعد</div>';
+        } catch {}
+      }
+      $('rewardsStoreList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-redeem-id]');
+        if (!b) return;
+        const kind = b.dataset.redeemKind;
+        let deliveryMethod = 'digital', destination = '';
+        if (kind !== 'cosmetic') {
+          destination = prompt('أدخل رقم الهاتف / حساب ' + (kind === 'mobile_credit' ? 'الشحن (موريتل/ماتل/شنقيتل)' : 'بنكيلي / سداد / مصرفي') + ' لاستلام «' + b.dataset.redeemTitle + '»:', '') || '';
+          if (!destination.trim()) return;
+          deliveryMethod = kind === 'mobile_credit' ? 'mobile_credit' : (prompt('اختر الوسيلة (bankily / sedad / masrvi):', 'bankily') || 'bankily');
+        } else if (!confirm('استبدال «' + b.dataset.redeemTitle + '»؟')) {
+          return;
+        }
+        try {
+          const r = await window.ekgApi('/api/rewards/' + encodeURIComponent(b.dataset.redeemId) + '/redeem', {
+            method: 'POST',
+            body: { deliveryMethod, destination }
+          });
+          window.ekgToast(r.status === 'approved' ? '🎉 تم فتح العنصر فوراً!' : '✅ تم إرسال طلب الاستبدال للمراجعة');
+          loadWalletAndRewards();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      loadWalletAndRewards();
 
       // V7: Active Tournaments & Social Follows
       async function loadAccTournaments() {

@@ -347,6 +347,11 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
       return window.ekgUser;
     }).catch(() => { window.ekgUser = null; return null; });
 
+    try {
+      const rq = new URLSearchParams(location.search).get('ref');
+      if (rq && /^[A-Za-z0-9]{4,16}$/.test(rq)) localStorage.setItem('ekg_ref_code', rq.toUpperCase());
+    } catch {}
+
     window.ekgFeaturesReady = window.ekgApi('/api/features').then((f) => {
       window.ekgFeatures = f;
       if (f && f.announcement && localStorage.getItem('ekg_banner_hide') !== f.announcement) {

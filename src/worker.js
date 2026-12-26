@@ -8,6 +8,7 @@ import { renderPlayPage } from './pages/play.js';
 import { renderDevPage } from './pages/dev.js';
 import { renderAdminPage } from './pages/admin.js';
 import { renderProfilePage } from './pages/profile.js';
+import { renderSponsorPage } from './pages/sponsor.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 
 const encoder = new TextEncoder();
@@ -130,7 +131,22 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_achievements (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, code TEXT NOT NULL, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', icon TEXT NOT NULL DEFAULT '🏅', xp_reward INTEGER NOT NULL DEFAULT 20, created_at INTEGER NOT NULL, UNIQUE(game_id, code))`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_game_achievements (user_id TEXT NOT NULL, game_id TEXT NOT NULL, code TEXT NOT NULL, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, game_id, code))`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_links (user_id TEXT PRIMARY KEY, chat_id TEXT UNIQUE NOT NULL, username TEXT NOT NULL DEFAULT '', linked_at INTEGER NOT NULL)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`)
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY, coins_balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, delta INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'bonus', ref_id TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS referral_codes (user_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS referrals (invitee_id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, code TEXT NOT NULL, ip_hint TEXT DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, verified_at INTEGER)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS reward_items (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', kind TEXT NOT NULL DEFAULT 'cosmetic', coin_cost INTEGER NOT NULL DEFAULT 100, mru_value INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT -1, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS reward_redemptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, item_id TEXT NOT NULL, item_title TEXT NOT NULL, coin_cost INTEGER NOT NULL, delivery_method TEXT NOT NULL DEFAULT 'digital', destination TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS sponsor_orders (id TEXT PRIMARY KEY, advertiser_name TEXT NOT NULL, contact_phone TEXT NOT NULL, package_type TEXT NOT NULL DEFAULT 'banner_home', title TEXT NOT NULL, description TEXT DEFAULT '', target_url TEXT DEFAULT '', image_url TEXT DEFAULT '', amount_mru INTEGER NOT NULL DEFAULT 0, payment_method TEXT NOT NULL DEFAULT 'bankily', tx_ref TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, reviewed_at INTEGER)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS revenue_settlements (id TEXT PRIMARY KEY, period_month TEXT NOT NULL, real_revenue_usd REAL NOT NULL DEFAULT 0, dev_pool_usd REAL NOT NULL DEFAULT 0, platform_usd REAL NOT NULL DEFAULT 0, distributed_devs INTEGER NOT NULL DEFAULT 0, notes TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS developer_confirmed_earnings (id TEXT PRIMARY KEY, developer_id TEXT NOT NULL, settlement_id TEXT NOT NULL, amount_usd REAL NOT NULL DEFAULT 0, source_type TEXT NOT NULL DEFAULT 'settlement', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_tips (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, developer_id TEXT NOT NULL, user_id TEXT NOT NULL, coins_amount INTEGER NOT NULL, dev_coins INTEGER NOT NULL, fee_coins INTEGER NOT NULL, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_cosmetics (user_id TEXT NOT NULL, item_id TEXT NOT NULL, title_ar TEXT NOT NULL, equipped INTEGER NOT NULL DEFAULT 1, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, item_id))`),
+      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_frame_gold', 'إطار البطل الذهبي', 'إطار ذهبي أنيق يظهر في ملفك الشخصي', 'cosmetic', 80, 0, -1, 1, 1766094647)`),
+      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_title_legend', 'لقب: أسطورة الكافي', 'لقب حصري للمنافسين الأوائل', 'cosmetic', 150, 0, -1, 1, 1766094647)`),
+      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_credit_50', 'رصيد إنترنت 50 MRU', 'موريتل أو ماتل أو شنقيتل (مراجعة خلال 24 ساعة)', 'mobile_credit', 250, 50, 20, 1, 1766094647)`),
+      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_payout_100', 'سحب محلي 100 MRU', 'عبر بنكيلي أو سداد أو مصرفي (مراجعة يدوية)', 'cash_payout', 500, 100, 10, 1, 1766094647)`)
     ]);
     v6SchemaReady = true;
   } catch (_) {}
@@ -670,11 +686,93 @@ async function getChallengeProgress(env, userId, ch) {
 }
 
 async function computeAvailableEarnings(env, devId) {
-  const total = await env.DB.prepare(`SELECT COALESCE(SUM(dev_share_usd), 0) AS totalUsd, COUNT(*) AS impressions FROM earnings_ledger WHERE developer_id = ?`).bind(devId).first().catch(() => ({ totalUsd: 0, impressions: 0 }));
-  const reserved = await env.DB.prepare(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM payout_requests WHERE developer_id = ? AND status IN ('pending', 'paid')`).bind(devId).first().catch(() => ({ s: 0 }));
-  const totalUsd = Number(total?.totalUsd || 0);
+  const [est, conf, reserved, tips] = await Promise.all([
+    env.DB.prepare(`SELECT COALESCE(SUM(dev_share_usd), 0) AS totalUsd, COUNT(*) AS impressions FROM earnings_ledger WHERE developer_id = ?`).bind(devId).first().catch(() => ({ totalUsd: 0, impressions: 0 })),
+    env.DB.prepare(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM developer_confirmed_earnings WHERE developer_id = ?`).bind(devId).first().catch(() => ({ s: 0 })),
+    env.DB.prepare(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM payout_requests WHERE developer_id = ? AND status IN ('pending', 'paid')`).bind(devId).first().catch(() => ({ s: 0 })),
+    env.DB.prepare(`SELECT COALESCE(SUM(dev_coins), 0) AS c FROM game_tips WHERE developer_id = ?`).bind(devId).first().catch(() => ({ c: 0 }))
+  ]);
+  const estimatedUsd = Number(est?.totalUsd || 0);
+  const confirmedUsd = Number(conf?.s || 0);
   const reservedUsd = Number(reserved?.s || 0);
-  return { totalUsd, reservedUsd, availableUsd: Math.max(0, totalUsd - reservedUsd), impressions: Number(total?.impressions || 0) };
+  const availableUsd = Math.max(0, confirmedUsd - reservedUsd);
+  return {
+    totalUsd: confirmedUsd,
+    estimatedUsd,
+    confirmedUsd,
+    reservedUsd,
+    availableUsd,
+    tipCoins: Number(tips?.c || 0),
+    impressions: Number(est?.impressions || 0)
+  };
+}
+
+async function getWalletBalance(env, userId) {
+  if (!userId) return 0;
+  const r = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(userId).first().catch(() => null);
+  return Number(r?.coins_balance || 0);
+}
+
+async function creditCoins(env, userId, amount, kind = 'bonus', refId = '', note = '') {
+  const amt = Math.floor(Number(amount || 0));
+  if (!userId || !Number.isFinite(amt) || amt <= 0) return false;
+  const ts = nowSec();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         coins_balance = coins_balance + excluded.coins_balance,
+         total_earned = total_earned + excluded.total_earned,
+         updated_at = excluded.updated_at`
+    ).bind(userId, amt, amt, ts),
+    env.DB.prepare(
+      `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(uid(), userId, amt, kind, String(refId || ''), String(note || '').slice(0, 160), ts)
+  ]);
+  return true;
+}
+
+async function spendCoins(env, userId, amount, kind = 'redeem', refId = '', note = '') {
+  const amt = Math.floor(Number(amount || 0));
+  if (!userId || !Number.isFinite(amt) || amt <= 0) return false;
+  const ts = nowSec();
+  const res = await env.DB.prepare(
+    `UPDATE coin_wallets SET coins_balance = coins_balance - ?, updated_at = ? WHERE user_id = ? AND coins_balance >= ?`
+  ).bind(amt, ts, userId, amt).run();
+  if (!res?.meta || Number(res.meta.changes || 0) < 1) return false;
+  await env.DB.prepare(
+    `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).bind(uid(), userId, -amt, kind, String(refId || ''), String(note || '').slice(0, 160), ts).run().catch(() => {});
+  return true;
+}
+
+async function getOrCreateReferralCode(env, userId) {
+  const ex = await env.DB.prepare('SELECT code FROM referral_codes WHERE user_id = ?').bind(userId).first().catch(() => null);
+  if (ex?.code) return ex.code;
+  const code = 'EK' + toHex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();
+  await env.DB.prepare('INSERT OR IGNORE INTO referral_codes (user_id, code, created_at) VALUES (?, ?, ?)').bind(userId, code, nowSec()).run().catch(() => {});
+  const row = await env.DB.prepare('SELECT code FROM referral_codes WHERE user_id = ?').bind(userId).first().catch(() => null);
+  return row?.code || code;
+}
+
+async function maybeQualifyReferral(env, inviteeId) {
+  if (!inviteeId) return;
+  try {
+    const ref = await env.DB.prepare('SELECT inviter_id, verified FROM referrals WHERE invitee_id = ?').bind(inviteeId).first();
+    if (!ref || ref.verified) return;
+    const days = await env.DB.prepare('SELECT COUNT(DISTINCT day) AS c FROM user_play_days WHERE user_id = ?').bind(inviteeId).first();
+    if (Number(days?.c || 0) < 2) return;
+    const claim = await env.DB.prepare('UPDATE referrals SET verified = 1, verified_at = ? WHERE invitee_id = ? AND verified = 0').bind(nowSec(), inviteeId).run();
+    if (!claim?.meta || Number(claim.meta.changes || 0) < 1) return;
+    const invBonus = Math.max(1, Number(await getSetting(env, 'referral_bonus_coins', '40')));
+    const frBonus = Math.max(0, Number(await getSetting(env, 'referral_invitee_coins', '20')));
+    await creditCoins(env, ref.inviter_id, invBonus, 'referral', inviteeId, 'مكافأة دعوة صديق نشط');
+    await notifyUser(env, ref.inviter_id, 'reward', `🎉 +${invBonus} كوينز من الإحالة!`, 'صديقك الذي دعوته أصبح لاعباً نشطاً وأُضيفت المكافأة لمحفظتك.', '/account');
+    if (frBonus > 0) {
+      await creditCoins(env, inviteeId, frBonus, 'referral_welcome', ref.inviter_id, 'مكافأة ترحيب عبر رابط الدعوة');
+      await notifyUser(env, inviteeId, 'reward', `🎁 +${frBonus} كوينز مكافأة الترحيب!`, 'استمر في اللعب واستبدل الكوينز من متجر الجوائز.', '/account');
+    }
+  } catch {}
 }
 
 export default {
@@ -950,7 +1048,7 @@ self.addEventListener('fetch', (e) => {
 
     // HEALTH
     if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v9', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+      return json({ ok: true, service: 'elkafi-games-v10', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
     }
 
     // PUBLIC FEATURES & FLAGS
@@ -1036,7 +1134,18 @@ self.addEventListener('fetch', (e) => {
         env.DB.prepare('INSERT INTO users (id, email, display_name, role, created_at) VALUES (?, ?, ?, ?, ?)').bind(userId, email, displayName, role, ts),
         env.DB.prepare('INSERT INTO auth_credentials (user_id, password_hash, salt, iterations, updated_at) VALUES (?, ?, ?, 100000, ?)').bind(userId, pwHash, salt, ts)
       ]);
-      await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'ابدأ اللعب لجمع نقاط XP وفتح الإنجازات والتحديات الأسبوعية.', '/home');
+      const refCode = String(b?.referralCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+      if (refCode) {
+        try {
+          const inv = await env.DB.prepare('SELECT user_id FROM referral_codes WHERE code = ?').bind(refCode).first();
+          if (inv && inv.user_id !== userId) {
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO referrals (invitee_id, inviter_id, code, ip_hint, verified, created_at) VALUES (?, ?, ?, ?, 0, ?)`
+            ).bind(userId, inv.user_id, refCode, getClientIp(req), ts).run();
+          }
+        } catch {}
+      }
+      await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'ابدأ اللعب لجمع نقاط XP والكوينز وفتح الإنجازات والتحديات الأسبوعية.', '/home');
       const { token, cookie } = await createSessionToken(userId, req, env);
       return json({ user: formatUser({ id: userId, email, display_name: displayName, role, xp: 0 }, env), token }, 201, { 'Set-Cookie': cookie });
     }
@@ -1288,6 +1397,163 @@ self.addEventListener('fetch', (e) => {
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
       await env.DB.prepare('DELETE FROM telegram_links WHERE user_id = ?').bind(u.id).run().catch(() => {});
       return json({ ok: true });
+    }
+
+    // V10: COINS WALLET, REFERRALS & REWARDS STORE
+    if (path === '/api/account/wallet' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const [wallet, refCode, txRows, refStats, redRows, cosRows, mruRate, invBonus, frBonus] = await Promise.all([
+        env.DB.prepare('SELECT coins_balance, total_earned FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null),
+        getOrCreateReferralCode(env, u.id),
+        env.DB.prepare('SELECT id, delta, kind, note, created_at FROM coin_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 25').bind(u.id).all().catch(() => ({ results: [] })),
+        env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) AS verified FROM referrals WHERE inviter_id = ?`).bind(u.id).first().catch(() => ({ total: 0, verified: 0 })),
+        env.DB.prepare('SELECT id, item_title, coin_cost, delivery_method, destination, status, admin_note, created_at FROM reward_redemptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').bind(u.id).all().catch(() => ({ results: [] })),
+        env.DB.prepare('SELECT item_id, title_ar, equipped, unlocked_at FROM user_cosmetics WHERE user_id = ? ORDER BY unlocked_at DESC').bind(u.id).all().catch(() => ({ results: [] })),
+        getSetting(env, 'mru_per_usd', '40'),
+        getSetting(env, 'referral_bonus_coins', '40'),
+        getSetting(env, 'referral_invitee_coins', '20')
+      ]);
+      return json({
+        coinsBalance: Number(wallet?.coins_balance || 0),
+        totalEarned: Number(wallet?.total_earned || 0),
+        mruPerUsd: Number(mruRate || 40),
+        referral: {
+          code: refCode,
+          url: `${portalOrigin}/home?ref=${refCode}`,
+          totalInvited: Number(refStats?.total || 0),
+          verifiedInvited: Number(refStats?.verified || 0),
+          inviterBonusCoins: Number(invBonus || 40),
+          inviteeBonusCoins: Number(frBonus || 20)
+        },
+        transactions: txRows.results || [],
+        redemptions: redRows.results || [],
+        cosmetics: cosRows.results || []
+      });
+    }
+
+    if (path === '/api/rewards' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      const [{ results }, balance, mruRate] = await Promise.all([
+        env.DB.prepare('SELECT id, title_ar, description_ar, kind, coin_cost, mru_value, stock FROM reward_items WHERE is_active = 1 ORDER BY coin_cost ASC').all().catch(() => ({ results: [] })),
+        u ? getWalletBalance(env, u.id) : Promise.resolve(0),
+        getSetting(env, 'mru_per_usd', '40')
+      ]);
+      return json({ items: results || [], coinsBalance: balance, mruPerUsd: Number(mruRate || 40) });
+    }
+
+    const redeemM = path.match(/^\/api\/rewards\/([^/]+)\/redeem$/);
+    if (redeemM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول لاستبدال الجوائز', 401);
+      const rl = await rateLimit(env, `redeem:${u.id}`, 8, 300);
+      if (!rl.ok) return err('rate_limited', 'طلبات كثيرة — انتظر قليلاً', 429);
+      const item = await env.DB.prepare('SELECT * FROM reward_items WHERE id = ? AND is_active = 1').bind(redeemM[1]).first().catch(() => null);
+      if (!item) return err('not_found', 'الجائزة غير متاحة حالياً', 404);
+      const b = await readJson(req);
+      const isDigital = item.kind === 'cosmetic';
+      const destination = String(b?.destination || '').trim().slice(0, 120);
+      const deliveryMethod = isDigital ? 'digital' : String(b?.deliveryMethod || (item.kind === 'mobile_credit' ? 'mauritel' : 'bankily')).slice(0, 30);
+      if (!isDigital && destination.length < 6) {
+        return err('invalid_destination', 'أدخل رقم الهاتف أو حساب بنكيلي/سداد/مصرفي لاستلام الجائزة', 400);
+      }
+      if (isDigital) {
+        const owned = await env.DB.prepare('SELECT 1 FROM user_cosmetics WHERE user_id = ? AND item_id = ?').bind(u.id, item.id).first();
+        if (owned) return err('already_owned', 'تملك هذا العنصر بالفعل!', 400);
+      }
+      if (Number(item.stock) === 0) return err('out_of_stock', 'نفدت الكمية حالياً — تابعنا للتجديد', 400);
+      const cost = Math.max(1, Number(item.coin_cost || 1));
+      const paid = await spendCoins(env, u.id, cost, 'redeem', item.id, `استبدال: ${item.title_ar}`);
+      if (!paid) return err('insufficient_coins', `رصيدك من الكوينز لا يكفي (المطلوب ${cost} كوينز)`, 400);
+      if (Number(item.stock) > 0) {
+        const st = await env.DB.prepare('UPDATE reward_items SET stock = stock - 1 WHERE id = ? AND stock > 0').bind(item.id).run();
+        if (!st?.meta || Number(st.meta.changes || 0) < 1) {
+          await creditCoins(env, u.id, cost, 'refund', item.id, 'استرجاع لنفاد الكمية');
+          return err('out_of_stock', 'نفدت الكمية للتو — تم إرجاع الكوينز لمحفظتك', 400);
+        }
+      }
+      const ts = nowSec();
+      const rid = 'rdm_' + uid().slice(0, 8);
+      if (isDigital) {
+        await env.DB.batch([
+          env.DB.prepare('INSERT OR IGNORE INTO user_cosmetics (user_id, item_id, title_ar, equipped, unlocked_at) VALUES (?, ?, ?, 1, ?)').bind(u.id, item.id, item.title_ar, ts),
+          env.DB.prepare(`INSERT INTO reward_redemptions (id, user_id, item_id, item_title, coin_cost, delivery_method, destination, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'digital', '', 'approved', ?, ?)`).bind(rid, u.id, item.id, item.title_ar, cost, ts, ts)
+        ]);
+        return json({ ok: true, status: 'approved', redemptionId: rid, coinsBalance: await getWalletBalance(env, u.id) });
+      }
+      await env.DB.prepare(`INSERT INTO reward_redemptions (id, user_id, item_id, item_title, coin_cost, delivery_method, destination, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+        .bind(rid, u.id, item.id, item.title_ar, cost, deliveryMethod, destination, ts, ts).run();
+      await sendAdminWebhook(env, 'طلب استبدال جائزة جديد 🎁', `اللاعب: ${u.display_name}\nالجائزة: ${item.title_ar}\nالوسيلة: ${deliveryMethod} (${destination})`);
+      return json({ ok: true, status: 'pending', redemptionId: rid, coinsBalance: await getWalletBalance(env, u.id) });
+    }
+
+    const tipM = path.match(/^\/api\/games\/([^/]+)\/tip$/);
+    if (tipM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول لدعم المطور', 401);
+      const b = await readJson(req);
+      const amount = Math.floor(Number(b?.coins || 0));
+      if (!Number.isFinite(amount) || amount < 5 || amount > 5000) return err('invalid_amount', 'أدخل مبلغاً بين 5 و5000 كوينز', 400);
+      const g = await env.DB.prepare('SELECT id, developer_id, title_ar FROM games WHERE id = ? AND status = \'live\'').bind(tipM[1]).first();
+      if (!g) return err('not_found', 'اللعبة غير موجودة', 404);
+      if (g.developer_id === u.id) return err('self_tip', 'لا يمكنك دعم لعبتك بنفسك', 400);
+      const paid = await spendCoins(env, u.id, amount, 'tip_sent', g.id, `دعم مطور: ${g.title_ar}`);
+      if (!paid) return err('insufficient_coins', 'رصيدك من الكوينز لا يكفي', 400);
+      const feePct = Math.min(50, Math.max(0, Number(await getSetting(env, 'tip_platform_fee_pct', '10')))) / 100;
+      const fee = Math.floor(amount * feePct);
+      const devCoins = Math.max(1, amount - fee);
+      await env.DB.prepare(`INSERT INTO game_tips (id, game_id, developer_id, user_id, coins_amount, dev_coins, fee_coins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(uid(), g.id, g.developer_id, u.id, amount, devCoins, fee, nowSec()).run();
+      await creditCoins(env, g.developer_id, devCoins, 'tip_received', g.id, `دعم من ${u.display_name} في ${g.title_ar}`);
+      await notifyUser(env, g.developer_id, 'tip', `💝 تلقيت دعماً +${devCoins} كوينز!`, `قام ${u.display_name} بدعم لعبتك «${g.title_ar}».`, '/dev');
+      return json({ ok: true, devCoins, feeCoins: fee, coinsBalance: await getWalletBalance(env, u.id) });
+    }
+
+    // V10: LOCAL MAURITANIA SPONSOR & ADVERTISING PORTAL (Bankily / Sedad / Masrvi)
+    if (path === '/api/sponsors/packages' && method === 'GET') {
+      const [bankily, sedad, masrvi, mruRate] = await Promise.all([
+        getSetting(env, 'pay_bankily_number', ''),
+        getSetting(env, 'pay_sedad_number', ''),
+        getSetting(env, 'pay_masrvi_number', ''),
+        getSetting(env, 'mru_per_usd', '40')
+      ]);
+      return json({
+        mruPerUsd: Number(mruRate || 40),
+        paymentAccounts: { bankily, sedad, masrvi },
+        packages: [
+          { id: 'banner_home', title: 'إعلان بنر في الرئيسية (7 أيام)', priceMru: 500, desc: 'ظهور هادئ ومميز لمتجرك أو مشروعك أسفل قائمة الألعاب.' },
+          { id: 'interstitial', title: 'إعلان بين الجولات (7 أيام)', priceMru: 900, desc: 'ظهور عالي الانتباه للاعبين النشطين على الويب والتطبيق.' },
+          { id: 'tournament_sponsor', title: 'رعاية بطولة أسبوعية + إعلان تلجرام', priceMru: 2000, desc: 'اسمك ورابطك في البطولة + نشر رسمي على قناة تلجرام + جوائز للفائزين.' }
+        ]
+      });
+    }
+    if (path === '/api/sponsors/order' && method === 'POST') {
+      const rl = await rateLimit(env, `sponsor:${getClientIp(req)}`, 6, 600);
+      if (!rl.ok) return err('rate_limited', 'تم إرسال عدة طلبات — انتظر قليلاً', 429);
+      const b = await readJson(req);
+      const advertiserName = String(b?.advertiserName || '').trim().slice(0, 80);
+      const contactPhone = String(b?.contactPhone || '').trim().slice(0, 40);
+      const title = String(b?.title || '').trim().slice(0, 90);
+      const txRef = String(b?.txRef || '').trim().slice(0, 80);
+      const pkg = ['banner_home', 'interstitial', 'tournament_sponsor'].includes(b?.packageType) ? b.packageType : 'banner_home';
+      const prices = { banner_home: 500, interstitial: 900, tournament_sponsor: 2000 };
+      const payMethod = ['bankily', 'sedad', 'masrvi'].includes(b?.paymentMethod) ? b.paymentMethod : 'bankily';
+      if (!advertiserName || !contactPhone || !title || !txRef) {
+        return err('invalid_input', 'أكمل اسم المعلن، رقم الهاتف، عنوان الإعلان، ورقم عملية التحويل', 400);
+      }
+      const id = 'spn_' + uid().slice(0, 8);
+      await env.DB.prepare(
+        `INSERT INTO sponsor_orders (id, advertiser_name, contact_phone, package_type, title, description, target_url, image_url, amount_mru, payment_method, tx_ref, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+      ).bind(
+        id, advertiserName, contactPhone, pkg, title,
+        String(b?.description || '').trim().slice(0, 260),
+        safeUrl(b?.targetUrl || ''),
+        safeUrl(b?.imageUrl || ''),
+        prices[pkg], payMethod, txRef, nowSec()
+      ).run();
+      await sendAdminWebhook(env, '📢 طلب إعلان/رعاية جديد!', `المعلن: ${advertiserName} (${contactPhone})\nالباقة: ${pkg} — ${prices[pkg]} MRU\nالوسيلة: ${payMethod} | رقم العملية: ${txRef}`);
+      return json({ ok: true, id, amountMru: prices[pkg] }, 201);
     }
 
     // V7: Social Follows & Friends Feed
@@ -1876,6 +2142,7 @@ self.addEventListener('fetch', (e) => {
              ON CONFLICT(user_id, day) DO UPDATE SET sessions = sessions + 1`
           ).bind(u.id, day).run();
           unlocked = await evaluateUserAchievements(env, u.id, { played: true });
+          await maybeQualifyReferral(env, u.id);
         } catch (_) {}
       }
       const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
@@ -2678,7 +2945,9 @@ self.addEventListener('fetch', (e) => {
           'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd',
           'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
-          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled'
+          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled',
+          'mru_per_usd', 'referral_bonus_coins', 'referral_invitee_coins', 'tip_platform_fee_pct',
+          'pay_bankily_number', 'pay_sedad_number', 'pay_masrvi_number', 'monthly_reward_budget_mru'
         ];
         for (const k of allowedKeys) {
           if (!b || !(k in b)) continue;
@@ -2791,9 +3060,11 @@ self.addEventListener('fetch', (e) => {
         for (let i = 0; i < (winners || []).length; i++) {
           const w = winners[i];
           const xp = Math.max(15, Math.round(Number(trn.xp_reward || 150) * mults[i]));
+          const coins = Math.max(10, Math.round(xp * 0.5));
           await env.DB.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(xp, w.user_id).run().catch(() => {});
-          await notifyUser(env, w.user_id, 'tournament', `${medals[i]} في ${trn.title_ar}!`, `حصلت على +${xp} XP بنتيجة ${w.best_score} نقطة!`, `/play?game=${trn.game_id}`);
-          awardedWinners.push({ ...w, xp });
+          await creditCoins(env, w.user_id, coins, 'tournament', trn.id, `${medals[i]} في ${trn.title_ar}`);
+          await notifyUser(env, w.user_id, 'tournament', `${medals[i]} في ${trn.title_ar}!`, `حصلت على +${xp} XP و +${coins} كوينز بنتيجة ${w.best_score} نقطة!`, `/account`);
+          awardedWinners.push({ ...w, xp, coins });
         }
         await sendTournamentTelegram(env, 'ended', trn, { gameTitle: trn.game_title, winners: awardedWinners });
         await logAudit(env, u.id, 'tournament_end', 'tournament', trn.id, { winnersCount: awardedWinners.length });
@@ -2917,6 +3188,117 @@ self.addEventListener('fetch', (e) => {
         });
       }
 
+      // V10: ADMIN ECONOMY (Rewards Store, Redemptions, Local Sponsors & Real Settlements)
+      if (path === '/api/admin/rewards' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM reward_items ORDER BY coin_cost ASC').all().catch(() => ({ results: [] }));
+        return json({ items: results || [] });
+      }
+      if (path === '/api/admin/rewards' && method === 'POST') {
+        const b = await readJson(req);
+        const titleAr = String(b?.titleAr || '').trim().slice(0, 80);
+        const kind = ['cosmetic', 'mobile_credit', 'cash_payout', 'vip'].includes(b?.kind) ? b.kind : 'cosmetic';
+        const coinCost = Math.max(10, Math.floor(Number(b?.coinCost || 100)));
+        if (!titleAr) return err('invalid', 'أدخل اسم الجائزة', 400);
+        const id = 'rw_' + uid().slice(0, 8);
+        await env.DB.prepare(
+          `INSERT INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+        ).bind(id, titleAr, String(b?.descriptionAr || '').slice(0, 200), kind, coinCost, Math.max(0, Math.floor(Number(b?.mruValue || 0))), b?.stock === '' || b?.stock === undefined ? -1 : Math.floor(Number(b.stock)), nowSec()).run();
+        return json({ ok: true, id }, 201);
+      }
+      const admRwM = path.match(/^\/api\/admin\/rewards\/([^/]+)$/);
+      if (admRwM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM reward_items WHERE id = ?').bind(admRwM[1]).run();
+        return json({ ok: true });
+      }
+      if (path === '/api/admin/redemptions' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT r.*, u.display_name, u.email FROM reward_redemptions r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 60`
+        ).all().catch(() => ({ results: [] }));
+        return json({ redemptions: results || [] });
+      }
+      const admRdmM = path.match(/^\/api\/admin\/redemptions\/([^/]+)\/decision$/);
+      if (admRdmM && method === 'POST') {
+        const b = await readJson(req);
+        if (!['approved', 'rejected'].includes(b?.status)) return err('invalid', 'قرار غير صالح', 400);
+        const r = await env.DB.prepare('SELECT * FROM reward_redemptions WHERE id = ?').bind(admRdmM[1]).first();
+        if (!r) return err('not_found', 'الطلب غير موجود', 404);
+        if (r.status !== 'pending') return err('already_processed', 'تمت معالجة هذا الطلب مسبقاً', 400);
+        const note = String(b?.note || '').trim().slice(0, 200);
+        const ts = nowSec();
+        await env.DB.prepare('UPDATE reward_redemptions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').bind(b.status, note, ts, r.id).run();
+        if (b.status === 'rejected') {
+          await creditCoins(env, r.user_id, r.coin_cost, 'refund', r.id, `استرجاع طلب مرفوض: ${r.item_title}`);
+          await env.DB.prepare('UPDATE reward_items SET stock = stock + 1 WHERE id = ? AND stock >= 0').bind(r.item_id).run().catch(() => {});
+          await notifyUser(env, r.user_id, 'reward', `تم رفض طلب «${r.item_title}» وإرجاع الكوينز`, note || `أُعيد ${r.coin_cost} كوينز لمحفظتك.`, '/account');
+        } else {
+          await notifyUser(env, r.user_id, 'reward', `✅ تم تنفيذ جائزتك «${r.item_title}»!`, note || 'شكراً لتفاعلك في الكافي للألعاب.', '/account');
+        }
+        await logAudit(env, u.id, `redemption_${b.status}`, 'redemption', r.id, { note });
+        return json({ ok: true });
+      }
+      if (path === '/api/admin/sponsors' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM sponsor_orders ORDER BY created_at DESC LIMIT 60').all().catch(() => ({ results: [] }));
+        return json({ orders: results || [] });
+      }
+      const admSpnM = path.match(/^\/api\/admin\/sponsors\/([^/]+)\/decision$/);
+      if (admSpnM && method === 'POST') {
+        const b = await readJson(req);
+        if (!['approved', 'rejected'].includes(b?.status)) return err('invalid', 'قرار غير صالح', 400);
+        const o = await env.DB.prepare('SELECT * FROM sponsor_orders WHERE id = ?').bind(admSpnM[1]).first();
+        if (!o) return err('not_found', 'الطلب غير موجود', 404);
+        if (o.status !== 'pending') return err('already_processed', 'تمت معالجة الطلب مسبقاً', 400);
+        const note = String(b?.note || '').trim().slice(0, 200);
+        const ts = nowSec();
+        await env.DB.prepare('UPDATE sponsor_orders SET status = ?, admin_note = ?, reviewed_at = ? WHERE id = ?').bind(b.status, note, ts, o.id).run();
+        if (b.status === 'approved' && (o.package_type === 'banner_home' || o.package_type === 'interstitial')) {
+          await env.DB.prepare(
+            `INSERT INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at)
+             VALUES (?, ?, ?, ?, 'زيارة الرابط', ?, 'image', ?, '', 1, 0, 0, ?)`
+          ).bind('ad_' + uid().slice(0, 8), o.title, o.description || `برعاية ${o.advertiser_name}`, o.image_url || '', o.target_url || '', o.package_type, ts).run();
+        }
+        await logAudit(env, u.id, `sponsor_${b.status}`, 'sponsor_order', o.id, { amountMru: o.amount_mru, note });
+        return json({ ok: true });
+      }
+      if (path === '/api/admin/settlements' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM revenue_settlements ORDER BY created_at DESC LIMIT 24').all().catch(() => ({ results: [] }));
+        return json({ settlements: results || [] });
+      }
+      if (path === '/api/admin/settlements' && method === 'POST') {
+        const b = await readJson(req);
+        const periodMonth = String(b?.periodMonth || new Date().toISOString().slice(0, 7)).trim().slice(0, 12);
+        const realRevenue = Number(b?.realRevenueUsd || 0);
+        if (!Number.isFinite(realRevenue) || realRevenue <= 0) return err('invalid_amount', 'أدخل صافي الإيراد الحقيقي المحصّل بالدولار', 400);
+        const sharePct = Math.min(90, Math.max(0, Number(await getSetting(env, 'rev_share_percent', '70')))) / 100;
+        const devPool = Math.round(realRevenue * sharePct * 100) / 100;
+        const platformUsd = Math.round((realRevenue - devPool) * 100) / 100;
+        const { results: weights } = await env.DB.prepare(
+          `SELECT developer_id, SUM(plays_count) AS w FROM games WHERE status = 'live' GROUP BY developer_id HAVING w > 0`
+        ).all().catch(() => ({ results: [] }));
+        const totalWeight = (weights || []).reduce((s, r) => s + Number(r.w || 0), 0);
+        const sid = 'stl_' + uid().slice(0, 8);
+        const ts = nowSec();
+        const stmts = [
+          env.DB.prepare(`INSERT INTO revenue_settlements (id, period_month, real_revenue_usd, dev_pool_usd, platform_usd, distributed_devs, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(sid, periodMonth, realRevenue, devPool, platformUsd, (weights || []).length, String(b?.notes || '').slice(0, 200), ts)
+        ];
+        if (totalWeight > 0 && devPool > 0) {
+          for (const w of weights) {
+            const devAmt = Math.round((devPool * (Number(w.w) / totalWeight)) * 100) / 100;
+            if (devAmt > 0) {
+              stmts.push(env.DB.prepare(`INSERT INTO developer_confirmed_earnings (id, developer_id, settlement_id, amount_usd, source_type, note, created_at) VALUES (?, ?, ?, ?, 'settlement', ?, ?)`)
+                .bind(uid(), w.developer_id, sid, devAmt, `تسوية ${periodMonth}`, ts));
+            }
+          }
+        }
+        await env.DB.batch(stmts);
+        for (const w of weights || []) {
+          const devAmt = totalWeight > 0 ? Math.round((devPool * (Number(w.w) / totalWeight)) * 100) / 100 : 0;
+          if (devAmt > 0) await notifyUser(env, w.developer_id, 'payout', `💰 تم إضافة $${devAmt.toFixed(2)} إلى رصيدك المؤكد`, `تسوية أرباح شهر ${periodMonth} جاهزة للسحب عبر بنكيلي/سداد/مصرفي.`, '/dev');
+        }
+        await logAudit(env, u.id, 'revenue_settlement', 'settlement', sid, { periodMonth, realRevenue, devPool });
+        return json({ ok: true, id: sid, devPoolUsd: devPool, platformUsd, distributedDevs: (weights || []).length }, 201);
+      }
+
       if (path === '/api/admin/audit' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 40').all().catch(() => ({ results: [] }));
         return json({ logs: results || [] });
@@ -2924,6 +3306,7 @@ self.addEventListener('fetch', (e) => {
     }
 
     // PAGE ROUTES
+    if (path === '/sponsor') return html(renderSponsorPage());
     if (path === '/admin') {
       const u = await getSessionUser(req, env);
       if (!u || u.role !== 'admin' || !isAdminEmail(u.email, env)) {

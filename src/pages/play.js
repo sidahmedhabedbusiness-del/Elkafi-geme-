@@ -125,6 +125,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           <div class="row" style="gap:6px;">
             <button class="btn btn-soft btn-xs" type="button" id="offlineBtn">حفظ أوفلاين</button>
             <button class="btn btn-soft btn-xs" type="button" id="embedCopyBtn">كود تضمين</button>
+            <button class="btn btn-primary btn-xs" type="button" id="tipDevBtn">💝 دعم المطور</button>
           </div>
           <button class="btn btn-danger btn-xs" type="button" id="reportOpenBtn">إبلاغ عن مشكلة</button>
         </div>
@@ -546,6 +547,16 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       $('chDownloadPngBtn').addEventListener('click', () => { drawScoreCard(); const a = document.createElement('a'); a.download = 'elkafi-' + gid + '.png'; a.href = $('scoreCanvas').toDataURL('image/png'); a.click(); });
 
       $('reportOpenBtn').addEventListener('click', () => $('reportModal').classList.add('open'));
+      $('tipDevBtn').addEventListener('click', async () => {
+        const raw = prompt('كم كوينز تريد إرسالها لدعم مطور «' + gameTitle + '»؟ (5 - 5000)', '10');
+        if (!raw) return;
+        const coins = Math.floor(Number(raw));
+        if (!coins || coins < 5) { window.ekgToast('أدخل 5 كوينز على الأقل'); return; }
+        try {
+          const r = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/tip', { method: 'POST', body: { coins } });
+          window.ekgToast('💝 تم دعم المطور! وصلته +' + r.devCoins + ' كوينز (رصيدك: ' + r.coinsBalance + ')');
+        } catch (err) { window.ekgToast(err.message); }
+      });
       $('reportCloseBtn').addEventListener('click', () => $('reportModal').classList.remove('open'));
       $('reportForm').addEventListener('submit', async (e) => {
         e.preventDefault();

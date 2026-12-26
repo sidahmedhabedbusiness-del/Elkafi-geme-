@@ -391,6 +391,78 @@ class ApiClient(private val store: LocalStore) {
         call("DELETE", "/api/account/telegram-link")
     }
 
+    suspend fun getWallet(): WalletState {
+        val o = call("GET", "/api/account/wallet")
+        val ref = o.optJSONObject("referral") ?: JSONObject()
+        val cosArr = o.optJSONArray("cosmetics") ?: JSONArray()
+        val owned = buildSet {
+            for (i in 0 until cosArr.length()) add(cosArr.getJSONObject(i).optString("item_id"))
+        }
+        val redArr = o.optJSONArray("redemptions") ?: JSONArray()
+        val reds = buildList {
+            for (i in 0 until redArr.length()) {
+                val r = redArr.getJSONObject(i)
+                add(RedemptionItem(r.optString("id"), r.optString("item_title"), r.optInt("coin_cost"), r.optString("status")))
+            }
+        }
+        val txArr = o.optJSONArray("transactions") ?: JSONArray()
+        val txs = buildList {
+            for (i in 0 until txArr.length()) {
+                val t = txArr.getJSONObject(i)
+                add(CoinTxItem(t.optString("id"), t.optInt("delta"), t.optString("note")))
+            }
+        }
+        return WalletState(
+            coinsBalance = o.optInt("coinsBalance", 0),
+            totalEarned = o.optInt("totalEarned", 0),
+            mruPerUsd = o.optInt("mruPerUsd", 40),
+            refCode = ref.optString("code", ""),
+            refUrl = ref.optString("url", "$baseUrl/home"),
+            totalInvited = ref.optInt("totalInvited", 0),
+            verifiedInvited = ref.optInt("verifiedInvited", 0),
+            inviterBonus = ref.optInt("inviterBonusCoins", 40),
+            inviteeBonus = ref.optInt("inviteeBonusCoins", 20),
+            ownedItemIds = owned,
+            redemptions = reds,
+            transactions = txs
+        )
+    }
+
+    suspend fun getRewards(): List<RewardItem> {
+        val o = call("GET", "/api/rewards")
+        val arr = o.optJSONArray("items") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                add(
+                    RewardItem(
+                        id = r.optString("id"),
+                        titleAr = r.optString("title_ar"),
+                        descriptionAr = r.optString("description_ar"),
+                        kind = r.optString("kind", "cosmetic"),
+                        coinCost = r.optInt("coin_cost", 100),
+                        mruValue = r.optInt("mru_value", 0),
+                        stock = r.optInt("stock", -1)
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun redeemReward(itemId: String, deliveryMethod: String, destination: String): String {
+        val o = call(
+            "POST",
+            "/api/rewards/${enc(itemId)}/redeem",
+            JSONObject().put("deliveryMethod", deliveryMethod).put("destination", destination)
+        )
+        return o.optString("status", "pending")
+    }
+
+    suspend fun tipDeveloper(gameId: String, coins: Int): Int {
+        val o = call("POST", "/api/games/${enc(gameId)}/tip", JSONObject().put("coins", coins))
+        return o.optInt("devCoins", coins)
+    }
+
     suspend fun getAccountStreak(): Int {
         return runCatching {
             val o = call("GET", "/api/account/stats")

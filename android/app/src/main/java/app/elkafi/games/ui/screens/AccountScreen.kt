@@ -117,12 +117,17 @@ fun AccountScreen(
         return
     }
 
-    var tab by remember { mutableStateOf(0) } // 0=overview, 1=notifications, 2=settings
+    var tab by remember { mutableStateOf(0) } // 0=overview, 1=rewards, 2=notifications, 3=settings
     var streak by remember { mutableStateOf(0) }
     var checkin by remember { mutableStateOf<CheckinState?>(null) }
     var tgLink by remember { mutableStateOf<TelegramLinkState?>(null) }
     var tgCode by remember { mutableStateOf<Pair<String, String>?>(null) }
     var notifs by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
+    var wallet by remember { mutableStateOf<WalletState?>(null) }
+    var rewards by remember { mutableStateOf<List<RewardItem>>(emptyList()) }
+    var redeemTarget by remember { mutableStateOf<RewardItem?>(null) }
+    var redeemDest by remember { mutableStateOf("") }
+    var redeemMethod by remember { mutableStateOf("bankily") }
 
     fun refreshAccount() {
         scope.launch {
@@ -130,6 +135,8 @@ fun AccountScreen(
             runCatching { api.getCheckin() }.onSuccess { checkin = it }
             runCatching { api.getTelegramLink() }.onSuccess { tgLink = it }
             runCatching { api.getNotifications() }.onSuccess { notifs = it }
+            runCatching { api.getWallet() }.onSuccess { wallet = it }
+            runCatching { api.getRewards() }.onSuccess { rewards = it }
         }
     }
 
@@ -137,6 +144,58 @@ fun AccountScreen(
 
     val xpInLevel = user.xp % 100
     val xpProgress = xpInLevel / 100f
+
+    redeemTarget?.let { item ->
+        AlertDialog(
+            onDismissRequest = { redeemTarget = null },
+            title = { Text("استبدال: ${item.titleAr}", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("التكلفة: ${item.coinCost} كوينز", color = Gold, fontWeight = FontWeight.Bold)
+                    if (item.kind != "cosmetic") {
+                        OutlinedTextField(
+                            value = redeemDest,
+                            onValueChange = { redeemDest = it },
+                            label = { Text(if (item.kind == "mobile_credit") "رقم الهاتف (موريتل/ماتل/شنقيتل)" else "رقم حساب بنكيلي/سداد/مصرفي") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (item.kind == "cash_payout") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("bankily" to "بنكيلي", "sedad" to "سداد", "masrvi" to "مصرفي").forEach { (k, lbl) ->
+                                    FilterChip(selected = redeemMethod == k, onClick = { redeemMethod = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                                }
+                            }
+                        }
+                    } else {
+                        Text("سيتم فتح هذا العنصر في حسابك فوراً!")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val method = if (item.kind == "cosmetic") "digital" else if (item.kind == "mobile_credit") "mobile_credit" else redeemMethod
+                        val dest = if (item.kind == "cosmetic") "" else redeemDest.trim()
+                        redeemTarget = null
+                        scope.launch {
+                            runCatching { api.redeemReward(item.id, method, dest) }
+                                .onSuccess { st ->
+                                    redeemDest = ""
+                                    onToast(if (st == "approved") "🎉 تم فتح الجائزة فوراً!" else "✅ تم إرسال طلب الاستبدال للمراجعة")
+                                    refreshAccount()
+                                }
+                                .onFailure { onToast(it.message ?: "تعذر الاستبدال") }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF0A0D14))
+                ) { Text("تأكيد", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { redeemTarget = null }) { Text("إلغاء") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -162,7 +221,7 @@ fun AccountScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(user.displayName, fontWeight = FontWeight.Black, fontSize = 17.sp)
-                    Text("المستوى ${user.level} • ${user.xp} XP • 🔥 $streak يوم", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("المستوى ${user.level} • ${user.xp} XP • 🪙 ${wallet?.coinsBalance ?: 0}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(progress = { xpProgress }, color = Gold, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)))
                 }
@@ -171,9 +230,10 @@ fun AccountScreen(
 
         item {
             TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("حسابي", fontWeight = FontWeight.Bold) })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("الإشعارات", fontWeight = FontWeight.Bold) })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("الإعدادات", fontWeight = FontWeight.Bold) })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("حسابي", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("المكافآت", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("الإشعارات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("الإعدادات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
             }
         }
 
@@ -244,6 +304,99 @@ fun AccountScreen(
             }
 
             1 -> {
+                item {
+                    val w = wallet
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, Gold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("رصيد الكافي كوينز", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("🪙 ${w?.coinsBalance ?: 0}", fontSize = 26.sp, fontWeight = FontWeight.Black, color = Gold)
+                            }
+                            TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://games.elkafi.app/sponsor"))) }) {
+                                Text("أعلن معنا", color = Gold, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (w != null) {
+                            HorizontalDivider()
+                            Text("🎁 ادعُ أصدقاءك (+${w.inviterBonus} لك / +${w.inviteeBonus} لصديقك)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("دعوات: ${w.totalInvited} (موثّقة: ${w.verifiedInvited}) — تُحتسب بعد يومَي لعب", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PillBadge(w.refCode, accent = true)
+                                TextButton(onClick = {
+                                    val cb = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cb.setPrimaryClip(ClipData.newPlainText("Referral", w.refUrl))
+                                    onToast("تم نسخ رابط الدعوة")
+                                }) { Text("نسخ الرابط", color = OkGreen) }
+                                TextButton(onClick = {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "العب ألعاب مجانية واربح جوائز على الكافي للألعاب! سجّل من رابطي: ${w.refUrl}")
+                                    }
+                                    ctx.startActivity(Intent.createChooser(share, "مشاركة رابط الدعوة"))
+                                }) { Text("مشاركة", color = Gold) }
+                            }
+                        }
+                    }
+                }
+                item { Text("متجر الجوائز", fontWeight = FontWeight.Black, fontSize = 15.sp) }
+                if (rewards.isEmpty()) {
+                    item { EmptyState("🎁", "لا توجد جوائز حالياً") }
+                } else {
+                    items(rewards, key = { it.id }) { it ->
+                        val owned = wallet?.ownedItemIds?.contains(it.id) == true
+                        val soldOut = it.stock == 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(it.titleAr, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                if (it.descriptionAr.isNotBlank()) Text(it.descriptionAr, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            when {
+                                owned -> PillBadge("مملوك ✓", accent = true)
+                                soldOut -> PillBadge("نفدت")
+                                else -> Button(
+                                    onClick = { redeemTarget = it },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF0A0D14)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) { Text("${it.coinCost} 🪙", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
+                }
+                val rds = wallet?.redemptions.orEmpty()
+                if (rds.isNotEmpty()) {
+                    item { Text("طلبات الاستبدال", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+                    items(rds, key = { it.id }) { r ->
+                        val lbl = when (r.status) { "approved" -> "تم ✓"; "rejected" -> "مرفوض (أُرجع)"; else -> "قيد المراجعة" }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(r.itemTitle, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            PillBadge(lbl, accent = r.status == "approved")
+                        }
+                    }
+                }
+            }
+
+            2 -> {
                 if (notifs.any { !it.isRead }) {
                     item {
                         TextButton(onClick = { scope.launch { api.markNotificationsRead(); refreshAccount() } }) {
@@ -269,7 +422,7 @@ fun AccountScreen(
                 }
             }
 
-            2 -> {
+            3 -> {
                 item {
                     Column(
                         modifier = Modifier

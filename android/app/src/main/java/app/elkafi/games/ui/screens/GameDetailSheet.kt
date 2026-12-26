@@ -241,7 +241,20 @@ fun GameDetailSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text("المطور: ${game.developerName}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("المطور: ${game.developerName}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching { api.tipDeveloper(game.id, 10) }
+                                            .onSuccess { got -> onToast("💝 تم دعم المطور! وصلته +$got كوينز") }
+                                            .onFailure { onToast(it.message ?: "سجّل الدخول أو تحقق من رصيد الكوينز") }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) { Text("💝 دعم (10 كوينز)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        }
                     }
                     if (achievements.isNotEmpty()) {
                         item {

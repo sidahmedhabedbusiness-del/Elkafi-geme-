@@ -152,6 +152,44 @@ data class TelegramLinkState(
     val botUsername: String
 )
 
+data class RewardItem(
+    val id: String,
+    val titleAr: String,
+    val descriptionAr: String,
+    val kind: String,
+    val coinCost: Int,
+    val mruValue: Int,
+    val stock: Int
+)
+
+data class RedemptionItem(
+    val id: String,
+    val itemTitle: String,
+    val coinCost: Int,
+    val status: String
+)
+
+data class CoinTxItem(
+    val id: String,
+    val delta: Int,
+    val note: String
+)
+
+data class WalletState(
+    val coinsBalance: Int,
+    val totalEarned: Int,
+    val mruPerUsd: Int,
+    val refCode: String,
+    val refUrl: String,
+    val totalInvited: Int,
+    val verifiedInvited: Int,
+    val inviterBonus: Int,
+    val inviteeBonus: Int,
+    val ownedItemIds: Set<String>,
+    val redemptions: List<RedemptionItem>,
+    val transactions: List<CoinTxItem>
+)
+
 data class DownloadProgress(
     val gameId: String,
     val downloadedBytes: Long,
