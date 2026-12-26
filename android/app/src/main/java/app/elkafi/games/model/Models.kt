@@ -190,6 +190,22 @@ data class WalletState(
     val transactions: List<CoinTxItem>
 )
 
+data class ActiveAd(
+    val id: String,
+    val title: String,
+    val description: String,
+    val imageUrl: String?,
+    val ctaText: String,
+    val ctaUrl: String,
+    val adType: String,
+    val htmlCode: String
+)
+
+data class AdDeliveryResult(
+    val adsEnabled: Boolean,
+    val ad: ActiveAd?
+)
+
 data class DownloadProgress(
     val gameId: String,
     val downloadedBytes: Long,

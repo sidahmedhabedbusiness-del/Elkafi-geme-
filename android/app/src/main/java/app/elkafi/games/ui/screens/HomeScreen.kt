@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.elkafi.games.data.ApiClient
 import app.elkafi.games.model.DownloadedGame
 import app.elkafi.games.model.GameItem
 import app.elkafi.games.ui.components.*
@@ -24,6 +25,7 @@ import app.elkafi.games.ui.theme.Gold
 
 @Composable
 fun HomeScreen(
+    api: ApiClient,
     games: List<GameItem>,
     featuredGameId: String,
     downloadedMap: Map<String, DownloadedGame>,
@@ -179,6 +181,16 @@ fun HomeScreen(
                         onClick = { onOpenGame(game) }
                     )
                 }
+            }
+
+            item(span = { GridItemSpan(2) }) {
+                ElkafiAdSlot(
+                    api = api,
+                    isOffline = isOfflineBanner,
+                    showAadsUnit = true,
+                    placement = "banner_home",
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
     }

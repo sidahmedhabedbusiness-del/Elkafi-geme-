@@ -159,6 +159,7 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                     when (currentTab) {
                         NavTab.HOME -> HomeScreen(
+                            api = app.api,
                             games = games,
                             featuredGameId = featuredId,
                             downloadedMap = downloadedMap,

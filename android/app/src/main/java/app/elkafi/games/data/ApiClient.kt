@@ -463,6 +463,32 @@ class ApiClient(private val store: LocalStore) {
         return o.optInt("devCoins", coins)
     }
 
+    suspend fun getActiveAd(placement: String = "banner_home"): AdDeliveryResult {
+        val o = call("GET", "/api/ads/active?placement=${enc(placement)}")
+        val enabled = o.optBoolean("adsEnabled", true)
+        val adObj = if (o.isNull("ad")) null else o.optJSONObject("ad")
+        val ad = adObj?.let {
+            ActiveAd(
+                id = it.optString("id"),
+                title = it.optString("title"),
+                description = it.optString("description"),
+                imageUrl = if (it.isNull("image_url")) null else it.optString("image_url").takeIf { s -> s.isNotBlank() },
+                ctaText = it.optString("cta_text", "زيارة"),
+                ctaUrl = it.optString("cta_url", ""),
+                adType = it.optString("ad_type", "image"),
+                htmlCode = it.optString("html_code", "")
+            )
+        }
+        return AdDeliveryResult(adsEnabled = enabled, ad = ad)
+    }
+
+    suspend fun trackAdEvent(adId: String, type: String) {
+        if (adId.isBlank()) return
+        runCatching {
+            call("POST", "/api/ads/${enc(adId)}/event", JSONObject().put("type", type))
+        }
+    }
+
     suspend fun getAccountStreak(): Int {
         return runCatching {
             val o = call("GET", "/api/account/stats")
