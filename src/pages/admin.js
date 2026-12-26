@@ -32,6 +32,7 @@ export function renderAdminPage() {
         <button class="tab-btn" type="button" data-tab="games">الألعاب</button>
         <button class="tab-btn" type="button" data-tab="users">المستخدمون</button>
         <button class="tab-btn" type="button" data-tab="challenges">التحديات</button>
+        <button class="tab-btn" type="button" data-tab="tournaments">البطولات</button>
         <button class="tab-btn" type="button" data-tab="devreqs">طلبات المطورين</button>
         <button class="tab-btn" type="button" data-tab="reports">البلاغات</button>
         <button class="tab-btn" type="button" data-tab="ads">الإعلانات</button>
@@ -64,6 +65,25 @@ export function renderAdminPage() {
           <button class="btn btn-primary btn-sm" type="submit">بحث</button>
         </form>
         <div id="usersList" style="display:flex;flex-direction:column;gap:9px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-tournaments">
+        <div class="card" style="margin-bottom:12px;">
+          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">🏆 إنشاء بطولة جديدة</h2>
+          <form id="trnForm">
+            <div class="grid-2">
+              <div class="field"><label>عنوان البطولة</label><input class="input" id="trnTitle" required placeholder="مثال: بطولة الأسبوع" /></div>
+              <div class="field"><label>اللعبة</label><select class="select" id="trnGame" required></select></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>الجائزة (وصف)</label><input class="input" id="trnPrize" placeholder="وسام بطل الأسبوع" /></div>
+              <div class="field"><label>مكافأة XP للأول</label><input class="input" id="trnXp" type="number" min="10" value="150" /></div>
+              <div class="field"><label>المدة (أيام)</label><input class="input" id="trnDays" type="number" min="1" max="60" value="7" /></div>
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">إطلاق البطولة</button>
+          </form>
+        </div>
+        <div id="admTrnList" style="display:flex;flex-direction:column;gap:9px;"><div class="empty">لا توجد بطولات بعد</div></div>
       </section>
 
       <section class="tab-panel" id="tab-challenges">
@@ -179,6 +199,18 @@ export function renderAdminPage() {
                 <div class="field"><label>وضع الصيانة</label><select class="select" id="setMaint"><option value="false">يعمل</option><option value="true">صيانة</option></select></div>
                 <div class="field"><label>التسجيل</label><select class="select" id="setReg"><option value="true">مفتوح</option><option value="false">مغلق</option></select></div>
               </div>
+              <div class="field"><label>تضمين الألعاب في المواقع الخارجية (Embed)</label><select class="select" id="setEmbeds"><option value="true">مسموح</option><option value="false">موقوف</option></select></div>
+              <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px;">
+                <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+                  <strong style="font-size:13.5px;">🔔 تنبيهات الإدارة الفورية (Telegram / Discord)</strong>
+                  <button class="btn btn-cyan btn-xs" type="button" id="testWebhookBtn">اختبار التنبيه</button>
+                </div>
+                <div class="field"><label>رابط Discord Webhook</label><input class="input" id="setDiscord" dir="ltr" placeholder="https://discord.com/api/webhooks/..." /></div>
+                <div class="grid-2">
+                  <div class="field"><label>Telegram Bot Token</label><input class="input" id="setTgToken" dir="ltr" placeholder="123456:ABC..." /></div>
+                  <div class="field"><label>Telegram Chat ID</label><input class="input" id="setTgChat" dir="ltr" placeholder="-100..." /></div>
+                </div>
+              </div>
               <button class="btn btn-primary" type="submit" style="width:100%;">حفظ الإعدادات</button>
             </form>
           </div>
@@ -245,7 +277,7 @@ export function renderAdminPage() {
       }
 
       async function loadAll() {
-        const [ov, rv, dr, rp, po, st, au, gm, adRes, chRes, chatRes] = await Promise.all([
+        const [ov, rv, dr, rp, po, st, au, gm, adRes, chRes, chatRes, trnRes] = await Promise.all([
           window.ekgApi('/api/admin/overview').catch(() => ({ stats: {}, daily: [] })),
           window.ekgApi('/api/admin/reviews').catch(() => ({ reviews: [] })),
           window.ekgApi('/api/admin/developer-requests').catch(() => ({ requests: [] })),
@@ -256,7 +288,8 @@ export function renderAdminPage() {
           window.ekgApi('/api/admin/games').catch(() => ({ games: [] })),
           window.ekgApi('/api/admin/ads').catch(() => ({ ads: [] })),
           window.ekgApi('/api/admin/challenges').catch(() => ({ challenges: [] })),
-          window.ekgApi('/api/admin/chat').catch(() => ({ messages: [] }))
+          window.ekgApi('/api/admin/chat').catch(() => ({ messages: [] })),
+          window.ekgApi('/api/admin/tournaments').catch(() => ({ tournaments: [] }))
         ]);
 
         const s = ov.stats || {};
@@ -368,6 +401,20 @@ export function renderAdminPage() {
         $('setAds').value = cfg.ads_enabled === 'false' ? 'false' : 'true';
         $('setMaint').value = (cfg.maintenance_mode === '1' || cfg.maintenance_mode === 'true') ? 'true' : 'false';
         $('setReg').value = cfg.allow_public_registration === 'false' ? 'false' : 'true';
+        $('setEmbeds').value = cfg.embeds_enabled === 'false' ? 'false' : 'true';
+        $('setDiscord').value = cfg.discord_webhook_url || '';
+        $('setTgToken').value = cfg.telegram_bot_token || '';
+        $('setTgChat').value = cfg.telegram_chat_id || '';
+        $('trnGame').innerHTML = gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
+        const trns = (trnRes && trnRes.tournaments) || [];
+        $('admTrnList').innerHTML = trns.length ? trns.map((t) =>
+          '<div class="card"><div class="row" style="justify-content:space-between;">' +
+          '<div><strong>🏆 ' + window.ekgEsc(t.title_ar) + '</strong> <span class="badge ' + (t.status === 'active' ? 'badge-ok' : '') + '">' + (t.status === 'active' ? 'نشطة' : 'منتهية') + '</span>' +
+          '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(t.game_title || '') + ' • ' + (t.players_count || 0) + ' مشارك • +' + t.xp_reward + ' XP</div></div>' +
+          '<div class="row">' +
+          (t.status === 'active' ? '<button class="btn btn-ok btn-xs" type="button" data-trnend="' + t.id + '">إنهاء وتتويج</button>' : '') +
+          '<button class="btn btn-danger btn-xs" type="button" data-trndel="' + t.id + '">حذف</button></div></div></div>'
+        ).join('') : '<div class="card empty">لا توجد بطولات بعد</div>';
 
         const adsArr = (adRes && adRes.ads) || [];
         const plMap = { all: 'كل الأماكن', interstitial: 'فاصل إعلاني', rewarded: 'بمكافأة', banner_home: 'بانر الرئيسية', banner_play: 'بانر اللعبة' };
@@ -398,6 +445,22 @@ export function renderAdminPage() {
         });
         $('chForm').reset(); window.ekgToast('تم نشر التحدي'); loadAll();
       });
+      $('trnForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.ekgApi('/api/admin/tournaments', {
+            method: 'POST',
+            body: { titleAr: $('trnTitle').value, gameId: $('trnGame').value, prizeText: $('trnPrize').value, xpReward: Number($('trnXp').value), durationDays: Number($('trnDays').value) }
+          });
+          $('trnForm').reset(); window.ekgToast('تم إطلاق البطولة!'); loadAll();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      $('testWebhookBtn').addEventListener('click', async () => {
+        try {
+          const r = await window.ekgApi('/api/admin/webhook/test', { method: 'POST' });
+          window.ekgToast(r.sent ? 'تم إرسال التنبيه التجريبي بنجاح! ✅' : 'احفظ رابط Discord أو Telegram أولاً');
+        } catch (err) { window.ekgToast(err.message); }
+      });
       $('broadcastForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const r = await window.ekgApi('/api/admin/notifications/broadcast', { method: 'POST', body: { title: $('bcTitle').value, body: $('bcBody').value, link: $('bcLink').value } });
@@ -405,6 +468,16 @@ export function renderAdminPage() {
       });
 
       document.addEventListener('click', async (e) => {
+        const te = e.target.closest('[data-trnend]');
+        if (te && confirm('إنهاء البطولة وتتويج المراكز الـ 3 الأولى؟')) {
+          const r = await window.ekgApi('/api/admin/tournaments/' + te.dataset.trnend + '/end', { method: 'POST' });
+          window.ekgToast('تم تتويج ' + ((r.winners || []).length) + ' فائزين وإشعارهم!'); loadAll(); return;
+        }
+        const td = e.target.closest('[data-trndel]');
+        if (td && confirm('حذف البطولة نهائياً؟')) {
+          await window.ekgApi('/api/admin/tournaments/' + td.dataset.trndel, { method: 'DELETE' });
+          window.ekgToast('تم حذف البطولة'); loadAll(); return;
+        }
         const aiM = e.target.closest('[data-ai-mod]');
         if (aiM) {
           try {
@@ -477,7 +550,11 @@ export function renderAdminPage() {
               midgame_cooldown_sec: $('setCooldown').value,
               ads_enabled: $('setAds').value,
               maintenance_mode: $('setMaint').value,
-              allow_public_registration: $('setReg').value
+              allow_public_registration: $('setReg').value,
+              embeds_enabled: $('setEmbeds').value,
+              discord_webhook_url: $('setDiscord').value.trim(),
+              telegram_bot_token: $('setTgToken').value.trim(),
+              telegram_chat_id: $('setTgChat').value.trim()
             }
           });
           window.ekgToast('تم حفظ إعدادات المنصة');

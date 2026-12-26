@@ -216,6 +216,40 @@ export function renderDevPage() {
         <div id="anaBody"><div class="empty">جاري التحميل...</div></div>
       </div>
     </div>
+
+    <!-- Pre-flight Audit Modal -->
+    <div class="modal-bg" id="auditModal">
+      <div class="modal-box" style="max-width:560px;">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <strong id="auditTitle">فحص جاهزية اللعبة</strong>
+          <button class="btn btn-soft btn-xs" type="button" id="auditCloseBtn">إغلاق</button>
+        </div>
+        <div id="auditBody"><div class="empty">جاري الفحص...</div></div>
+      </div>
+    </div>
+
+    <!-- Per-Game Achievements Modal -->
+    <div class="modal-bg" id="achModal">
+      <div class="modal-box" style="max-width:600px;">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <strong id="achTitle">إنجازات اللعبة (PlaySDK v3.1)</strong>
+          <button class="btn btn-soft btn-xs" type="button" id="achCloseBtn">إغلاق</button>
+        </div>
+        <form id="achForm" style="margin-bottom:12px;">
+          <div class="grid-2">
+            <div class="field"><label>كود الإنجاز (إنجليزي)</label><input class="input" id="gaCode" required placeholder="first_win" /></div>
+            <div class="field"><label>اسم الإنجاز (عربي)</label><input class="input" id="gaTitle" required placeholder="أول فوز" /></div>
+          </div>
+          <div class="grid-3">
+            <div class="field"><label>أيقونة</label><input class="input" id="gaIcon" value="🏅" maxlength="8" /></div>
+            <div class="field"><label>مكافأة XP</label><input class="input" id="gaXp" type="number" min="5" max="100" value="25" /></div>
+            <div class="field"><label>الوصف</label><input class="input" id="gaDesc" placeholder="افتحه عند الفوز" /></div>
+          </div>
+          <button class="btn btn-primary btn-sm" type="submit">+ إضافة الإنجاز</button>
+        </form>
+        <div id="gaList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
   `;
 
   const script = `
@@ -407,6 +441,8 @@ export function renderDevPage() {
             '<button class="btn btn-soft btn-xs" type="button" data-prev="' + g.id + '">معاينة</button>' +
             '<button class="btn btn-soft btn-xs" type="button" data-ana="' + g.id + '">تحليلات</button>' +
             '<button class="btn btn-soft btn-xs" type="button" data-vers="' + g.id + '">الإصدارات</button>' +
+            '<button class="btn btn-cyan btn-xs" type="button" data-audit="' + g.id + '">فحص</button>' +
+            '<button class="btn btn-soft btn-xs" type="button" data-gach="' + g.id + '">إنجازات</button>' +
             '<button class="btn btn-soft btn-xs" type="button" data-edit="' + g.id + '">تعديل</button>' +
             (g.status !== 'live' ? '<button class="btn btn-primary btn-xs" type="button" data-sub="' + g.id + '">إرسال للمراجعة</button>' : '') +
             (g.status !== 'live' ? '<button class="btn btn-danger btn-xs" type="button" data-del="' + g.id + '">حذف</button>' : '') +
@@ -672,7 +708,60 @@ export function renderDevPage() {
       }
       $('anaCloseBtn').addEventListener('click', () => $('anaModal').classList.remove('open'));
 
+      let activeAchGameId = '';
+      async function openAudit(gid) {
+        $('auditModal').classList.add('open');
+        $('auditBody').innerHTML = '<div class="empty">جاري فحص ملفات اللعبة في R2...</div>';
+        try {
+          const d = await window.ekgApi('/api/dev/games/' + encodeURIComponent(gid) + '/audit');
+          const clr = d.score >= 80 ? 'var(--ok)' : (d.score >= 50 ? 'var(--warn)' : 'var(--danger)');
+          $('auditBody').innerHTML =
+            '<div style="text-align:center;margin-bottom:12px;"><div style="font-size:38px;font-weight:900;color:' + clr + ';">' + d.score + '%</div>' +
+            '<div style="font-size:12px;color:var(--muted);">درجة الجاهزية • ' + (d.fileCount || 0) + ' ملف في R2</div></div>' +
+            '<div style="display:flex;flex-direction:column;gap:7px;">' + (d.checks || []).map((c) =>
+              '<div class="row" style="justify-content:space-between;padding:8px 11px;border-radius:10px;background:var(--surface-2);">' +
+              '<div><strong style="font-size:13px;">' + (c.ok ? '✅ ' : '⚠️ ') + window.ekgEsc(c.label) + '</strong>' +
+              (!c.ok && c.hint ? '<div style="font-size:11px;color:var(--muted);">' + window.ekgEsc(c.hint) + '</div>' : '') + '</div></div>'
+            ).join('') + '</div>';
+        } catch (err) { $('auditBody').innerHTML = '<div class="empty">' + window.ekgEsc(err.message) + '</div>'; }
+      }
+      $('auditCloseBtn').addEventListener('click', () => $('auditModal').classList.remove('open'));
+
+      async function openGameAchievements(gid) {
+        activeAchGameId = gid;
+        $('achModal').classList.add('open');
+        const d = await window.ekgApi('/api/dev/games/' + encodeURIComponent(gid) + '/achievements').catch(() => ({ achievements: [] }));
+        const list = d.achievements || [];
+        $('gaList').innerHTML = list.length ? list.map((a) =>
+          '<div class="row" style="justify-content:space-between;padding:8px 11px;border-radius:10px;background:var(--surface-2);">' +
+          '<div><strong>' + a.icon + ' ' + window.ekgEsc(a.title_ar) + '</strong> <span class="badge">' + window.ekgEsc(a.code) + '</span> <span class="badge badge-gold">+' + a.xp_reward + ' XP</span>' +
+          '<div style="font-size:11px;color:var(--muted);">ElKafiPlaySDK.achievements.unlock(\\'' + window.ekgEsc(a.code) + '\\')</div></div>' +
+          '<button class="btn btn-danger btn-xs" type="button" data-gadel="' + window.ekgEsc(a.id) + '">حذف</button></div>'
+        ).join('') : '<div class="empty">لا توجد إنجازات مخصصة لهذه اللعبة بعد</div>';
+      }
+      $('achCloseBtn').addEventListener('click', () => $('achModal').classList.remove('open'));
+      $('achForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.ekgApi('/api/dev/games/' + encodeURIComponent(activeAchGameId) + '/achievements', {
+            method: 'POST', body: { code: $('gaCode').value, titleAr: $('gaTitle').value, icon: $('gaIcon').value, xpReward: Number($('gaXp').value), descriptionAr: $('gaDesc').value }
+          });
+          $('achForm').reset(); $('gaIcon').value = '🏅'; $('gaXp').value = '25';
+          window.ekgToast('تم إضافة الإنجاز'); openGameAchievements(activeAchGameId);
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      $('gaList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-gadel]');
+        if (!b) return;
+        await window.ekgApi('/api/dev/games/' + encodeURIComponent(activeAchGameId) + '/achievements/' + encodeURIComponent(b.dataset.gadel), { method: 'DELETE' });
+        openGameAchievements(activeAchGameId);
+      });
+
       $('gamesList').addEventListener('click', async (e) => {
+        const aud = e.target.closest('[data-audit]');
+        if (aud) { openAudit(aud.dataset.audit); return; }
+        const gac = e.target.closest('[data-gach]');
+        if (gac) { openGameAchievements(gac.dataset.gach); return; }
         const prev = e.target.closest('[data-prev]');
         if (prev) {
           try {

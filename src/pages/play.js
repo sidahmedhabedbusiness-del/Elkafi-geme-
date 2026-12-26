@@ -121,11 +121,16 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       <div class="card">
         <div class="row" id="gameMetaBadges" style="gap:6px;margin-bottom:8px;"></div>
         <p id="gameDescText" style="font-size:13.5px;color:var(--muted);line-height:1.75;white-space:pre-line;"></p>
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-          <button class="btn btn-soft btn-xs" type="button" id="offlineBtn">حفظ أوفلاين</button>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="row" style="gap:6px;">
+            <button class="btn btn-soft btn-xs" type="button" id="offlineBtn">حفظ أوفلاين</button>
+            <button class="btn btn-soft btn-xs" type="button" id="embedCopyBtn">كود تضمين</button>
+          </div>
           <button class="btn btn-danger btn-xs" type="button" id="reportOpenBtn">إبلاغ عن مشكلة</button>
         </div>
       </div>
+      <div id="gameTrnWrap" style="display:none;margin-top:12px;"></div>
+      <div id="gameAchWrap" style="display:none;margin-top:12px;"></div>
       <div id="simWrap" style="display:none;margin-top:16px;">
         <h2 style="font-size:15px;font-weight:900;margin-bottom:10px;">ألعاب أخرى</h2>
         <div class="sim-grid" id="similarGrid"></div>
@@ -247,7 +252,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           renderGameMeta(gameInfo);
           frameEl.src = iframeUrl;
           setTimeout(() => $('playLoader').classList.add('hide'), 9000);
-          loadLeaderboard(); loadRatings(); loadSimilar();
+          loadLeaderboard(); loadRatings(); loadSimilar(); loadTournaments(); loadGameAchievements();
         } catch (err) {
           $('playSpin').style.display = 'none'; $('playLoadText').textContent = err.message; $('playRetryBtn').style.display = 'inline-flex';
         }
@@ -285,7 +290,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       window.addEventListener('message', async (e) => {
         if (e.origin !== PLAY_ORIGIN && e.origin !== location.origin) return;
         const msg = e.data; if (!msg || typeof msg !== 'object') return;
-        if (!['PlaySDK/3.0', 'PlaySDK/2.0', 'PlaySDK/1.0'].includes(msg.sdk)) return;
+        if (!['PlaySDK/3.1', 'PlaySDK/3.0', 'PlaySDK/2.0', 'PlaySDK/1.0'].includes(msg.sdk)) return;
         const { reqId, module, action, payload } = msg;
         const srcWin = e.source, replyOrigin = e.origin || PLAY_ORIGIN;
         try {
@@ -307,6 +312,13 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
             return replySdk(srcWin, replyOrigin, msg.sdk, reqId, d);
           }
           if (module === 'score' && action === 'leaderboard') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard'));
+          if (module === 'achievements' && action === 'list') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await window.ekgApi('/api/account/stats').catch(() => ({ achievements: [] })));
+          if (module === 'achievements' && action === 'listGame') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/achievements').catch(() => ({ achievements: [] })));
+          if (module === 'achievements' && action === 'unlock') {
+            const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/achievements/unlock', { method: 'POST', body: { code: payload && payload.code } });
+            if (d && d.unlocked && d.achievement) { window.ekgToast('🏅 إنجاز: ' + d.achievement.title_ar); loadGameAchievements(); }
+            return replySdk(srcWin, replyOrigin, msg.sdk, reqId, d);
+          }
           if (module === 'challenge' && action === 'open') { if (payload && payload.score) $('chScore').value = Number(payload.score); $('challengeOpenBtn').click(); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true }); }
           if (module === 'cloud') {
             const slot = String((payload && payload.slot) || 'default').slice(0, 32);
@@ -367,6 +379,49 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
         else if (navigator.clipboard) { await navigator.clipboard.writeText(url).catch(() => {}); window.ekgToast('تم نسخ الرابط'); }
       });
 
+      $('embedCopyBtn').addEventListener('click', async () => {
+        const slug = (gameInfo && gameInfo.slug) || gid;
+        const code = '<iframe src="' + location.origin + '/embed/' + encodeURIComponent(slug) + '" width="100%" height="540" style="border:0;border-radius:14px;" allow="fullscreen; gamepad; autoplay"></iframe>';
+        if (navigator.clipboard) await navigator.clipboard.writeText(code).catch(() => {});
+        window.ekgToast('تم نسخ كود التضمين للمواقع');
+      });
+
+      async function loadTournaments() {
+        try {
+          const d = await window.ekgApi('/api/tournaments?gameId=' + encodeURIComponent(gid));
+          const list = d.tournaments || [];
+          const w = $('gameTrnWrap');
+          if (!list.length) { w.style.display = 'none'; return; }
+          const t = list[0];
+          w.style.display = 'block';
+          w.innerHTML = '<div class="card" style="border-color:var(--border-strong);background:var(--accent-soft);">' +
+            '<div class="row" style="justify-content:space-between;">' +
+            '<div><strong style="font-size:14px;">🏆 ' + window.ekgEsc(t.title_ar) + '</strong>' +
+            '<div style="font-size:12px;color:var(--muted);">' + (t.players_count || 0) + ' مشارك • جائزة: ' + (t.prize_text ? window.ekgEsc(t.prize_text) : ('+' + t.xp_reward + ' XP')) + '</div></div>' +
+            (t.joined ? '<span class="badge badge-ok">مشارك ✓</span>' : '<button class="btn btn-primary btn-xs" type="button" id="trnJoinBtn">انضمام للبطولة</button>') +
+            '</div></div>';
+          const jb = document.getElementById('trnJoinBtn');
+          if (jb) jb.onclick = async () => {
+            try { await window.ekgApi('/api/tournaments/' + encodeURIComponent(t.id) + '/join', { method: 'POST' }); window.ekgToast('تم انضمامك للبطولة!'); loadTournaments(); }
+            catch (err) { window.ekgToast(err.message); }
+          };
+        } catch {}
+      }
+
+      async function loadGameAchievements() {
+        try {
+          const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/achievements');
+          const list = d.achievements || [];
+          const w = $('gameAchWrap');
+          if (!list.length) { w.style.display = 'none'; return; }
+          w.style.display = 'block';
+          w.innerHTML = '<div class="card"><strong style="font-size:14px;display:block;margin-bottom:8px;">🏅 إنجازات هذه اللعبة</strong>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:7px;">' + list.map((a) =>
+              '<span class="badge ' + (a.unlocked ? 'badge-gold' : '') + '" style="opacity:' + (a.unlocked ? '1' : '.6') + ';" title="' + window.ekgEsc(a.description_ar || '') + '">' + a.icon + ' ' + window.ekgEsc(a.title_ar) + '</span>'
+            ).join('') + '</div></div>';
+        } catch {}
+      }
+
       async function loadLeaderboard() {
         try {
           const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard');
@@ -374,18 +429,36 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           if (d.myEntry) { $('myRankBanner').style.display = 'block'; $('myRankBanner').textContent = 'ترتيبك: #' + d.myEntry.rank + ' • ' + Number(d.myEntry.score).toLocaleString(); }
           if (!list.length) { $('lbList').innerHTML = '<div class="empty">كن أول من يسجل نتيجة!</div>'; return; }
           const m = ['🥇', '🥈', '🥉'];
-          $('lbList').innerHTML = list.map((r, i) => '<div class="lb-row ' + (me && r.user_id === me.id ? 'me' : '') + '"><div class="row"><strong>' + (m[i] || (i + 1)) + '</strong><strong>' + window.ekgEsc(r.display_name || 'لاعب') + '</strong></div><strong style="color:var(--accent);">' + Number(r.score || 0).toLocaleString() + '</strong></div>').join('');
+          $('lbList').innerHTML = list.map((r, i) => '<div class="lb-row ' + (me && r.user_id === me.id ? 'me' : '') + '"><div class="row"><strong>' + (m[i] || (i + 1)) + '</strong><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a></div><strong style="color:var(--accent);">' + Number(r.score || 0).toLocaleString() + '</strong></div>').join('');
         } catch {}
       }
 
       async function loadRatings() {
         try {
           const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/ratings');
-          const list = d.ratings || [];
+          const list = d.ratings || [], me = window.ekgUser;
+          const canReply = me && (me.isAdmin || (gameInfo && me.role === 'dev'));
           if (!list.length) { $('ratingsList').innerHTML = '<div class="empty">لا توجد تقييمات بعد</div>'; return; }
-          $('ratingsList').innerHTML = list.map((r) => '<div style="background:var(--surface-2);border-radius:11px;padding:10px 12px;"><div class="row" style="justify-content:space-between;"><strong style="font-size:13px;">' + window.ekgEsc(r.display_name || 'لاعب') + '</strong><span style="color:var(--accent);font-size:12px;">' + '★'.repeat(r.stars || 5) + '</span></div>' + (r.comment ? '<div style="font-size:12.5px;color:var(--muted);margin-top:3px;">' + window.ekgEsc(r.comment) + '</div>' : '') + '</div>').join('');
+          $('ratingsList').innerHTML = list.map((r) =>
+            '<div style="background:var(--surface-2);border-radius:11px;padding:10px 12px;">' +
+            '<div class="row" style="justify-content:space-between;"><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;font-size:13px;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a><span style="color:var(--accent);font-size:12px;">' + '★'.repeat(r.stars || 5) + '</span></div>' +
+            (r.comment ? '<div style="font-size:12.5px;color:var(--muted);margin-top:3px;">' + window.ekgEsc(r.comment) + '</div>' : '') +
+            (r.reply_text ? '<div style="margin-top:7px;padding:7px 10px;border-radius:9px;background:var(--accent-soft);border-right:3px solid var(--accent);font-size:12px;"><strong style="color:var(--accent);">رد المطور:</strong> ' + window.ekgEsc(r.reply_text) + '</div>' : '') +
+            (canReply ? '<button class="btn btn-soft btn-xs" style="margin-top:6px;" type="button" data-reply-user="' + window.ekgEsc(r.user_id) + '" data-reply-stars="' + (r.stars || 5) + '" data-reply-comment="' + window.ekgEsc(r.comment || '') + '">رد رسمي</button>' : '') +
+            '</div>'
+          ).join('');
         } catch {}
       }
+      $('ratingsList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-reply-user]');
+        if (!b) return;
+        const txt = prompt('اكتب رد المطور الرسمي على هذا التقييم:', '');
+        if (!txt) return;
+        try {
+          await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/ratings/' + encodeURIComponent(b.dataset.replyUser) + '/reply', { method: 'POST', body: { replyText: txt } });
+          window.ekgToast('تم نشر الرد وإشعار اللاعب'); loadRatings();
+        } catch (err) { window.ekgToast(err.message); }
+      });
       $('rateForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         try { await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/ratings', { method: 'POST', body: { stars: Number($('rateStars').value), comment: $('rateComment').value } }); $('rateComment').value = ''; window.ekgToast('تم إرسال تقييمك'); loadRatings(); }

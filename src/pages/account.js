@@ -67,11 +67,30 @@ export function renderAccountPage() {
 
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
+        <button class="tab-btn" type="button" data-tab="social">الأصدقاء والبطولات</button>
         <button class="tab-btn" type="button" data-tab="notifs">الإشعارات</button>
         <button class="tab-btn" type="button" data-tab="challenges">التحديات</button>
         <button class="tab-btn" type="button" data-tab="saves">الحفظ السحابي</button>
         <button class="tab-btn" type="button" data-tab="settings">الإعدادات</button>
       </div>
+
+      <section class="tab-panel" id="tab-social">
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="font-size:15px;font-weight:900;margin-bottom:10px;">🏆 البطولات النشطة</h2>
+            <div id="accTournamentsList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">لا توجد بطولات حالياً</div></div>
+          </div>
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 style="font-size:15px;font-weight:900;">الأصدقاء</h2>
+              <span class="badge" id="socialCounts">0 متابع • 0 يتابع</span>
+            </div>
+            <div id="followingList" style="display:flex;flex-direction:column;gap:7px;margin-bottom:12px;"><div class="empty">لا تتابع أحداً بعد</div></div>
+            <strong style="font-size:13px;display:block;margin-bottom:6px;">آخر أرقام الأصدقاء</strong>
+            <div id="friendsFeedList" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </div>
+        </div>
+      </section>
 
       <section class="tab-panel" id="tab-notifs">
         <div class="card">
@@ -84,6 +103,15 @@ export function renderAccountPage() {
       </section>
 
       <section class="tab-panel active" id="tab-overview">
+        <div class="card" id="checkinCard" style="margin-bottom:12px;display:none;">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <strong style="font-size:14.5px;">🎁 مكافأة الدخول اليومي</strong>
+              <div style="font-size:12px;color:var(--muted);" id="checkinSub">اليوم 1</div>
+            </div>
+            <button class="btn btn-primary btn-sm" type="button" id="checkinBtn">استلام +10 XP</button>
+          </div>
+        </div>
         <div class="card" style="margin-bottom:12px;">
           <div class="row" style="justify-content:space-between;">
             <strong style="font-size:14.5px;">نشاط آخر 14 يوماً</strong>
@@ -131,6 +159,14 @@ export function renderAccountPage() {
               <div class="field"><label>كلمة المرور الجديدة (8 أحرف+)</label><input class="input" id="newPass" type="password" minlength="8" required /></div>
               <button class="btn btn-soft btn-sm" type="submit">تحديث كلمة المرور</button>
             </form>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+              <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+                <strong style="font-size:13.5px;">الأجهزة النشطة</strong>
+                <button class="btn btn-danger btn-xs" type="button" id="revokeOthersBtn">إغلاق الأخرى</button>
+              </div>
+              <div id="sessionsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;margin-bottom:10px;"></div>
+              <a class="btn btn-soft btn-xs" href="/api/account/export" target="_blank" rel="noopener">تصدير بياناتي (JSON)</a>
+            </div>
           </div>
 
           <div class="card">
@@ -260,6 +296,93 @@ export function renderAccountPage() {
             (dr.admin_note ? '<div style="margin-top:4px;color:var(--muted);">ملاحظة الإدارة: ' + window.ekgEsc(dr.admin_note) + '</div>' : '');
         }
       }).catch(() => {});
+
+      // V7: Daily Check-In Reward
+      async function loadCheckin() {
+        try {
+          const d = await window.ekgApi('/api/account/checkin');
+          $('checkinCard').style.display = 'block';
+          if (d.claimedToday) {
+            $('checkinSub').textContent = 'عد غداً لمواصلة السلسلة (اليوم ' + d.streakDay + ')';
+            $('checkinBtn').textContent = 'تم الاستلام ✓';
+            $('checkinBtn').disabled = true;
+            $('checkinBtn').className = 'btn btn-soft btn-sm';
+          } else {
+            $('checkinSub').textContent = 'اليوم ' + d.streakDay + ' من 7 في سلسلة الدخول';
+            $('checkinBtn').textContent = 'استلام +' + d.nextXp + ' XP';
+            $('checkinBtn').disabled = false;
+            $('checkinBtn').className = 'btn btn-primary btn-sm';
+          }
+        } catch {}
+      }
+      $('checkinBtn').addEventListener('click', async () => {
+        try {
+          const r = await window.ekgApi('/api/account/checkin', { method: 'POST' });
+          window.ekgToast('🎁 مبروك! +' + r.xpAwarded + ' XP');
+          loadCheckin();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      loadCheckin();
+
+      // V7: Active Tournaments & Social Follows
+      async function loadAccTournaments() {
+        try {
+          const d = await window.ekgApi('/api/tournaments');
+          const list = d.tournaments || [];
+          $('accTournamentsList').innerHTML = list.length ? list.map((t) =>
+            '<div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">' +
+            '<div class="row" style="justify-content:space-between;"><div><strong style="font-size:13.5px;">' + window.ekgEsc(t.title_ar) + '</strong>' +
+            '<div style="font-size:11.5px;color:var(--muted);">' + window.ekgEsc(t.game_title || '') + ' • ' + (t.players_count || 0) + ' مشارك</div></div>' +
+            (t.joined ? '<a class="btn btn-ok btn-xs" href="/play?game=' + encodeURIComponent(t.game_id) + '">العب الآن</a>'
+              : '<button class="btn btn-primary btn-xs" type="button" data-join-trn="' + window.ekgEsc(t.id) + '">انضمام</button>') +
+            '</div></div>'
+          ).join('') : '<div class="empty">لا توجد بطولات نشطة حالياً</div>';
+        } catch {}
+      }
+      $('accTournamentsList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-join-trn]');
+        if (!b) return;
+        try { await window.ekgApi('/api/tournaments/' + encodeURIComponent(b.dataset.joinTrn) + '/join', { method: 'POST' }); window.ekgToast('تم الانضمام للبطولة!'); loadAccTournaments(); }
+        catch (err) { window.ekgToast(err.message); }
+      });
+      loadAccTournaments();
+
+      async function loadSocial() {
+        try {
+          const d = await window.ekgApi('/api/account/social');
+          $('socialCounts').textContent = (d.followersCount || 0) + ' متابع • ' + (d.followingCount || 0) + ' يتابع';
+          const fol = d.following || [];
+          $('followingList').innerHTML = fol.length ? fol.map((p) =>
+            '<a href="/u/' + encodeURIComponent(p.id) + '" class="row" style="justify-content:space-between;padding:8px 10px;border-radius:10px;background:var(--surface-2);text-decoration:none;color:inherit;">' +
+            '<strong>' + window.ekgEsc(p.display_name || 'لاعب') + '</strong><span class="badge">' + (p.xp || 0) + ' XP</span></a>'
+          ).join('') : '<div class="empty">اضغط على اسم أي لاعب في الصدارة أو الدردشة لمتابعته</div>';
+          const feed = d.friendsFeed || [];
+          $('friendsFeedList').innerHTML = feed.length ? feed.map((f) =>
+            '<a href="/play?game=' + encodeURIComponent(f.game_id) + '" class="row" style="justify-content:space-between;padding:7px 10px;border-radius:10px;background:var(--surface-2);text-decoration:none;color:inherit;font-size:12px;">' +
+            '<span><strong>' + window.ekgEsc(f.display_name) + '</strong> في ' + window.ekgEsc(f.title_ar) + '</span>' +
+            '<strong style="color:var(--accent);">' + Number(f.score).toLocaleString() + '</strong></a>'
+          ).join('') : '<div class="empty" style="padding:10px;">لا يوجد نشاط حديث بعد</div>';
+        } catch {}
+      }
+      loadSocial();
+
+      // V7: Active Sessions Manager
+      async function loadSessions() {
+        try {
+          const d = await window.ekgApi('/api/account/sessions');
+          $('sessionsList').innerHTML = (d.sessions || []).map((s) =>
+            '<div class="row" style="justify-content:space-between;padding:6px 9px;border-radius:9px;background:var(--surface-2);">' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%;">' + window.ekgEsc(s.device) + '</span>' +
+            (s.isCurrent ? '<span class="badge badge-ok">هذا الجهاز</span>' : '<span style="color:var(--muted);">' + window.ekgTimeAgo(s.createdAt) + '</span>') + '</div>'
+          ).join('');
+        } catch {}
+      }
+      $('revokeOthersBtn').addEventListener('click', async () => {
+        if (!confirm('تسجيل الخروج من جميع الأجهزة الأخرى؟')) return;
+        await window.ekgApi('/api/account/sessions/revoke-others', { method: 'POST' });
+        window.ekgToast('تم إغلاق كل الجلسات الأخرى'); loadSessions();
+      });
+      loadSessions();
 
       async function loadAccNotifs() {
         try {

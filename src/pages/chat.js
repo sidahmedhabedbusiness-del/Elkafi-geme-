@@ -50,7 +50,7 @@ export function renderChatPage() {
             const role = m.role === 'admin' ? '<span class="badge badge-danger">إدارة</span>' : (m.role === 'dev' ? '<span class="badge badge-cyan">مطور</span>' : '');
             const del = user && user.isAdmin ? '<button class="btn btn-danger btn-xs" type="button" data-del="' + window.ekgEsc(m.id) + '">حذف</button>' : '';
             return '<div class="c-msg ' + (isMe ? 'me' : '') + '">' +
-              '<div class="c-head"><strong style="color:var(--accent);">' + window.ekgEsc(m.display_name || 'لاعب') + '</strong>' + role +
+              '<div class="c-head"><a href="/u/' + encodeURIComponent(m.user_id) + '" style="color:var(--accent);text-decoration:none;font-weight:800;">' + window.ekgEsc(m.display_name || 'لاعب') + '</a>' + role +
               '<span style="color:var(--muted);">' + window.ekgTimeAgo(m.created_at) + '</span>' + del + '</div>' +
               '<div class="c-body">' + window.ekgEsc(m.message) + '</div></div>';
           }).join('');

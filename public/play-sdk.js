@@ -328,7 +328,9 @@
     },
 
     achievements: {
-      list: function () { return send('achievements', 'list', {}, 6000).catch(function () { return { achievements: [] }; }); }
+      list: function () { return send('achievements', 'list', {}, 6000).catch(function () { return { achievements: [] }; }); },
+      listGame: function () { return send('achievements', 'listGame', {}, 6000).catch(function () { return { achievements: [] }; }); },
+      unlock: function (code) { return send('achievements', 'unlock', { code: String(code || '').slice(0, 48) }, 6000); }
     },
 
     user: {
