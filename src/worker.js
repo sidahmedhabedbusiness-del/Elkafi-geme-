@@ -164,6 +164,86 @@ async function sendAdminWebhook(env, title, body) {
   }
 }
 
+const isValidTgToken = (t) => Boolean(t && /^\d+:[A-Za-z0-9_-]{20,}$/.test(String(t).trim()));
+
+async function tgApi(token, method, payload) {
+  if (!isValidTgToken(token)) return { ok: false, description: 'Invalid bot token format' };
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${String(token).trim()}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    return await res.json().catch(() => ({ ok: false }));
+  } catch {
+    return { ok: false, description: 'Network error calling Telegram API' };
+  }
+}
+
+async function sendTournamentTelegram(env, mode, trn, extra = {}) {
+  try {
+    const [token, trnChat, fallbackChat] = await Promise.all([
+      getSetting(env, 'telegram_bot_token', ''),
+      getSetting(env, 'telegram_tournaments_chat_id', ''),
+      getSetting(env, 'telegram_chat_id', '')
+    ]);
+    const chatId = String(trnChat || fallbackChat || '').trim();
+    if (!isValidTgToken(token) || !chatId) return { ok: false, reason: 'not_configured' };
+
+    const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+    const playUrl = `${portalOrigin}/play?game=${encodeURIComponent(trn.game_id)}`;
+    const safeTitle = escHtml(trn.title_ar || 'بطولة');
+    const safeGame = escHtml(extra.gameTitle || trn.game_title || 'اللعبة');
+    const endDate = trn.ends_at ? new Date(Number(trn.ends_at) * 1000).toISOString().slice(0, 10) : '';
+    let htmlText = '';
+    let btnLabel = '🎮 العب وشارك الآن';
+
+    if (mode === 'created') {
+      htmlText = `🏆 <b>بطولة جديدة على الكافي للألعاب!</b>\n\n`
+        + `🎯 <b>${safeTitle}</b>\n`
+        + `🎮 اللعبة: <b>${safeGame}</b>\n`
+        + (trn.prize_text ? `🎁 الجائزة: <b>${escHtml(trn.prize_text)}</b>\n` : '')
+        + `✨ مكافأة المركز الأول: <b>+${Number(trn.xp_reward || 150)} XP</b>\n`
+        + (endDate ? `⏳ تنتهي بتاريخ: <code>${endDate}</code>\n\n` : '\n')
+        + `اضغط الزر بالأسفل للانضمام وتحطيم الرقم القياسي!`;
+      btnLabel = '🏆 شارك في البطولة الآن';
+    } else if (mode === 'ended') {
+      const medals = ['🥇', '🥈', '🥉'];
+      const winners = extra.winners || [];
+      const lines = winners.length
+        ? winners.map((w, i) => `${medals[i] || (i + 1) + '.'} <b>${escHtml(w.display_name || 'لاعب')}</b> — <code>${Number(w.best_score || 0).toLocaleString()}</code> نقطة (+${w.xp || 0} XP)`).join('\n')
+        : 'لم تُسجّل نتائج في هذه البطولة.';
+      htmlText = `🎉 <b>انتهت بطولة: ${safeTitle}</b>\n`
+        + `🎮 اللعبة: <b>${safeGame}</b>\n\n`
+        + `<b>👑 قائمة الفائزين:</b>\n${lines}\n\n`
+        + `شكراً لكل من شارك! تابعونا للبطولة القادمة 🔥`;
+      btnLabel = '🎮 العب الآن';
+    } else {
+      const top = extra.top || [];
+      const lines = top.length
+        ? top.map((w, i) => `${i + 1}. <b>${escHtml(w.display_name || 'لاعب')}</b> — <code>${Number(w.best_score || 0).toLocaleString()}</code> نقطة`).join('\n')
+        : 'لا توجد نتائج بعد — كن أول المتصدرين! 🔥';
+      htmlText = `📣 <b>تذكير بطولة نشطة!</b>\n\n`
+        + `🏆 <b>${safeTitle}</b> (${safeGame})\n`
+        + `👥 المشاركون: <b>${Number(extra.playersCount || 0)}</b>\n`
+        + (trn.prize_text ? `🎁 الجائزة: <b>${escHtml(trn.prize_text)}</b>\n` : '')
+        + (endDate ? `⏳ تنتهي: <code>${endDate}</code>\n` : '')
+        + `\n<b>📊 الترتيب الحالي:</b>\n${lines}`;
+      btnLabel = '🚀 تحطيم الرقم القياسي';
+    }
+
+    return await tgApi(token, 'sendMessage', {
+      chat_id: chatId,
+      text: htmlText,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: btnLabel, url: playUrl }]] }
+    });
+  } catch {
+    return { ok: false, reason: 'error' };
+  }
+}
+
 async function gzipBuffer(buf) {
   if (typeof CompressionStream === 'undefined') return { data: buf, encoding: 'none' };
   const cs = new CompressionStream('gzip');
@@ -569,6 +649,80 @@ export default {
 
     if (path.startsWith('/api/')) {
       await ensureV6Schema(env);
+      // External Telegram Bot Webhook (verified via constant-time secret path, skips browser CSRF)
+      const tgHookM = path.match(/^\/api\/telegram\/webhook\/([A-Za-z0-9_-]{16,80})$/);
+      if (tgHookM && method === 'POST') {
+        const storedSecret = await getSetting(env, 'telegram_webhook_secret', '');
+        if (!storedSecret || !constantTimeEqual(tgHookM[1], storedSecret)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        const upd = await readJson(req);
+        const msg = upd?.message || upd?.edited_message;
+        const chatId = msg?.chat?.id;
+        const rawText = String(msg?.text || '').trim();
+        if (!chatId || !rawText) return json({ ok: true });
+        const token = await getSetting(env, 'telegram_bot_token', '');
+        if (!isValidTgToken(token)) return json({ ok: true });
+        const cmd = rawText.split(/\s+/)[0].split('@')[0].toLowerCase();
+        const ts = nowSec();
+
+        if (cmd === '/start' || cmd === '/help' || cmd === '/مساعدة') {
+          await tgApi(token, 'sendMessage', {
+            chat_id: chatId,
+            text: `👋 <b>أهلاً بك في بوت الكافي للألعاب!</b>\n\nالأوامر المتاحة:\n• /tournaments — عرض البطولات النشطة\n• /top — أفضل اللاعبين في المنصة\n• /games — أشهر الألعاب المتاحة\n• /chatid — معرفة معرّف هذه المحادثة للربط في الإدارة`,
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: [[{ text: '🎮 فتح منصة الكافي للألعاب', url: `${portalOrigin}/home` }]] }
+          });
+        } else if (cmd === '/chatid') {
+          await tgApi(token, 'sendMessage', {
+            chat_id: chatId,
+            text: `معرّف هذه المحادثة (Chat ID):\n<code>${escHtml(String(chatId))}</code>`,
+            parse_mode: 'HTML'
+          });
+        } else if (cmd === '/tournaments' || cmd === '/البطولات') {
+          const { results } = await env.DB.prepare(
+            `SELECT t.*, g.title_ar AS game_title, (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id) AS players_count
+             FROM tournaments t JOIN games g ON g.id = t.game_id WHERE t.status = 'active' AND t.ends_at >= ? ORDER BY t.ends_at ASC LIMIT 5`
+          ).bind(ts).all().catch(() => ({ results: [] }));
+          if (!results || !results.length) {
+            await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'لا توجد بطولات نشطة حالياً. ترقّب البطولة القادمة! 🔥' });
+          } else {
+            const lines = results.map((t, i) => `${i + 1}. <b>${escHtml(t.title_ar)}</b> (${escHtml(t.game_title)})\n   👥 ${t.players_count || 0} مشارك • ✨ +${t.xp_reward} XP` + (t.prize_text ? ` • 🎁 ${escHtml(t.prize_text)}` : '')).join('\n\n');
+            const buttons = results.slice(0, 3).map((t) => [{ text: `🏆 شارك في: ${t.title_ar.slice(0, 28)}`, url: `${portalOrigin}/play?game=${encodeURIComponent(t.game_id)}` }]);
+            await tgApi(token, 'sendMessage', {
+              chat_id: chatId,
+              text: `🏆 <b>البطولات النشطة الآن:</b>\n\n${lines}`,
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: buttons }
+            });
+          }
+        } else if (cmd === '/top' || cmd === '/الصدارة') {
+          const { results } = await env.DB.prepare(
+            `SELECT u.display_name, u.xp, COALESCE(s.current_streak, 0) AS streak
+             FROM users u LEFT JOIN user_streaks s ON s.user_id = u.id WHERE u.is_suspended = 0 ORDER BY u.xp DESC LIMIT 5`
+          ).all().catch(() => ({ results: [] }));
+          const medals = ['🥇', '🥈', '🥉', '4.', '5.'];
+          const lines = (results || []).map((p, i) => `${medals[i]} <b>${escHtml(p.display_name || 'لاعب')}</b> — <code>${p.xp || 0}</code> XP${p.streak ? ` • 🔥${p.streak}` : ''}`).join('\n') || 'لا توجد بيانات بعد.';
+          await tgApi(token, 'sendMessage', {
+            chat_id: chatId,
+            text: `👑 <b>أبرز لاعبي الكافي للألعاب:</b>\n\n${lines}`,
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: [[{ text: '🎮 تنافس الآن', url: `${portalOrigin}/home` }]] }
+          });
+        } else if (cmd === '/games' || cmd === '/الالعاب') {
+          const { results } = await env.DB.prepare(
+            `SELECT id, title_ar, plays_count FROM games WHERE status = 'live' ORDER BY plays_count DESC LIMIT 5`
+          ).all().catch(() => ({ results: [] }));
+          const buttons = (results || []).map((g) => [{ text: `🎮 ${g.title_ar} (${g.plays_count || 0} جلسة)`, url: `${portalOrigin}/play?game=${encodeURIComponent(g.id)}` }]);
+          await tgApi(token, 'sendMessage', {
+            chat_id: chatId,
+            text: buttons.length ? '🎮 <b>اختر لعبة لتبدأ اللعب فوراً:</b>' : 'لا توجد ألعاب منشورة حالياً.',
+            parse_mode: 'HTML',
+            reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined
+          });
+        }
+        return json({ ok: true });
+      }
       if (!checkCsrf(req, url, env)) return err('csrf_blocked', 'تم رفض الطلب لأسباب أمنية', 403);
     }
 
@@ -2254,7 +2408,7 @@ self.addEventListener('fetch', (e) => {
           'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd',
           'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
-          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'embeds_enabled'
+          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled'
         ];
         for (const k of allowedKeys) {
           if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
@@ -2268,6 +2422,31 @@ self.addEventListener('fetch', (e) => {
       if (path === '/api/admin/webhook/test' && method === 'POST') {
         const res = await sendAdminWebhook(env, 'اختبار التنبيهات', 'تم ربط تنبيهات الكافي للألعاب بنجاح! ✅');
         return json({ ok: true, sent: res.sent });
+      }
+
+      // ADMIN TELEGRAM ONE-CLICK WEBHOOK + COMMANDS SETUP
+      if (path === '/api/admin/telegram/setup-webhook' && method === 'POST') {
+        const token = String(await getSetting(env, 'telegram_bot_token', '')).trim();
+        if (!isValidTgToken(token)) return err('invalid_token', 'احفظ رمز Telegram Bot Token الصحيح في الإعدادات أولاً', 400);
+        const me = await tgApi(token, 'getMe', {});
+        if (!me || !me.ok) return err('tg_error', 'تعذر التحقق من البوت — تأكد من صحة التوكن', 400);
+        let secret = await getSetting(env, 'telegram_webhook_secret', '');
+        if (!secret || secret.length < 24) {
+          secret = toHex(crypto.getRandomValues(new Uint8Array(20)));
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('telegram_webhook_secret', secret, nowSec()).run();
+        }
+        const webhookUrl = `${portalOrigin}/api/telegram/webhook/${secret}`;
+        const setRes = await tgApi(token, 'setWebhook', { url: webhookUrl, allowed_updates: ['message'] });
+        if (!setRes || !setRes.ok) return err('tg_webhook_failed', setRes?.description || 'تعذر تفعيل الـ Webhook في تلجرام', 400);
+        await tgApi(token, 'setMyCommands', {
+          commands: [
+            { command: 'tournaments', description: 'عرض البطولات النشطة' },
+            { command: 'top', description: 'أفضل اللاعبين في المنصة' },
+            { command: 'games', description: 'أشهر الألعاب المتاحة' },
+            { command: 'chatid', description: 'معرفة معرّف هذه المحادثة' }
+          ]
+        }).catch(() => {});
+        return json({ ok: true, botUsername: me.result?.username || '', botName: me.result?.first_name || '' });
       }
 
       // ADMIN TOURNAMENTS CRUD
@@ -2284,34 +2463,58 @@ self.addEventListener('fetch', (e) => {
         const title = String(b?.titleAr || '').trim().slice(0, 90);
         const gameId = String(b?.gameId || '').trim();
         if (!title || !gameId) return err('invalid', 'اختر اللعبة وأدخل عنوان البطولة', 400);
+        const gameRow = await env.DB.prepare('SELECT title_ar FROM games WHERE id = ?').bind(gameId).first().catch(() => null);
         const ts = nowSec();
         const days = Math.max(1, Math.min(60, Number(b?.durationDays || 7)));
+        const endsAt = ts + days * 86400;
+        const xpReward = Math.max(10, Number(b?.xpReward || 150));
+        const prizeText = String(b?.prizeText || '').slice(0, 120);
         const id = 'trn_' + uid().slice(0, 8);
         await env.DB.prepare(
           `INSERT INTO tournaments (id, game_id, title_ar, description_ar, prize_text, xp_reward, starts_at, ends_at, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
-        ).bind(id, gameId, title, String(b?.descriptionAr || '').slice(0, 300), String(b?.prizeText || '').slice(0, 120), Math.max(10, Number(b?.xpReward || 150)), ts, ts + days * 86400, ts).run();
-        return json({ ok: true, id }, 201);
+        ).bind(id, gameId, title, String(b?.descriptionAr || '').slice(0, 300), prizeText, xpReward, ts, endsAt, ts).run();
+        let telegramSent = false;
+        if (b?.announceTelegram !== false) {
+          const tgRes = await sendTournamentTelegram(env, 'created', { id, game_id: gameId, title_ar: title, prize_text: prizeText, xp_reward: xpReward, ends_at: endsAt }, { gameTitle: gameRow?.title_ar || '' });
+          telegramSent = Boolean(tgRes && tgRes.ok);
+        }
+        return json({ ok: true, id, telegramSent }, 201);
+      }
+      const admTrnAnnM = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/announce$/);
+      if (admTrnAnnM && method === 'POST') {
+        const trn = await env.DB.prepare(`SELECT t.*, g.title_ar AS game_title FROM tournaments t LEFT JOIN games g ON g.id = t.game_id WHERE t.id = ?`).bind(admTrnAnnM[1]).first();
+        if (!trn) return err('not_found', 'البطولة غير موجودة', 404);
+        const [cnt, topRes] = await Promise.all([
+          env.DB.prepare('SELECT COUNT(*) AS c FROM tournament_entries WHERE tournament_id = ?').bind(trn.id).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT e.best_score, u.display_name FROM tournament_entries e JOIN users u ON u.id = e.user_id WHERE e.tournament_id = ? ORDER BY e.best_score DESC LIMIT 5`).bind(trn.id).all().catch(() => ({ results: [] }))
+        ]);
+        const tgRes = await sendTournamentTelegram(env, 'reminder', trn, { gameTitle: trn.game_title, playersCount: cnt?.c || 0, top: topRes.results || [] });
+        if (!tgRes || !tgRes.ok) return err('tg_failed', tgRes?.description || 'تأكد من حفظ Telegram Bot Token وChat ID في الإعدادات', 400);
+        return json({ ok: true });
       }
       const admTrnEndM = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/end$/);
       if (admTrnEndM && method === 'POST') {
-        const trn = await env.DB.prepare('SELECT * FROM tournaments WHERE id = ?').bind(admTrnEndM[1]).first();
+        const trn = await env.DB.prepare(`SELECT t.*, g.title_ar AS game_title FROM tournaments t LEFT JOIN games g ON g.id = t.game_id WHERE t.id = ?`).bind(admTrnEndM[1]).first();
         if (!trn) return err('not_found', 'البطولة غير موجودة', 404);
         if (trn.status === 'ended') return err('already_ended', 'البطولة منتهية بالفعل', 400);
         await env.DB.prepare(`UPDATE tournaments SET status = 'ended', ends_at = ? WHERE id = ?`).bind(nowSec(), trn.id).run();
         const { results: winners } = await env.DB.prepare(
-          `SELECT user_id, best_score FROM tournament_entries WHERE tournament_id = ? ORDER BY best_score DESC LIMIT 3`
+          `SELECT e.user_id, e.best_score, u.display_name FROM tournament_entries e JOIN users u ON u.id = e.user_id WHERE e.tournament_id = ? ORDER BY e.best_score DESC LIMIT 3`
         ).bind(trn.id).all().catch(() => ({ results: [] }));
         const mults = [1, 0.6, 0.4];
         const medals = ['🥇 المركز الأول', '🥈 المركز الثاني', '🥉 المركز الثالث'];
+        const awardedWinners = [];
         for (let i = 0; i < (winners || []).length; i++) {
           const w = winners[i];
           const xp = Math.max(15, Math.round(Number(trn.xp_reward || 150) * mults[i]));
           await env.DB.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(xp, w.user_id).run().catch(() => {});
           await notifyUser(env, w.user_id, 'tournament', `${medals[i]} في ${trn.title_ar}!`, `حصلت على +${xp} XP بنتيجة ${w.best_score} نقطة!`, `/play?game=${trn.game_id}`);
+          awardedWinners.push({ ...w, xp });
         }
-        await logAudit(env, u.id, 'tournament_end', 'tournament', trn.id, { winnersCount: (winners || []).length });
-        return json({ ok: true, winners: winners || [] });
+        await sendTournamentTelegram(env, 'ended', trn, { gameTitle: trn.game_title, winners: awardedWinners });
+        await logAudit(env, u.id, 'tournament_end', 'tournament', trn.id, { winnersCount: awardedWinners.length });
+        return json({ ok: true, winners: awardedWinners });
       }
       const admTrnDelM = path.match(/^\/api\/admin\/tournaments\/([^/]+)$/);
       if (admTrnDelM && method === 'DELETE') {
@@ -2414,7 +2617,11 @@ self.addEventListener('fetch', (e) => {
           users: users.results || [],
           developer_requests: devReqs.results || [],
           payout_requests: payouts.results || [],
-          platform_settings: settings.results || [],
+          platform_settings: (settings.results || []).map((s) => (
+            ['telegram_bot_token', 'telegram_webhook_secret', 'discord_webhook_url'].includes(s.key)
+              ? { ...s, value: s.value ? '***REDACTED***' : '' }
+              : s
+          )),
           game_reports: reports.results || [],
           weekly_challenges: challenges.results || [],
           game_best_scores: scores.results || []

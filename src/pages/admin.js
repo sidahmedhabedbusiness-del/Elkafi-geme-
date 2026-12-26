@@ -80,6 +80,10 @@ export function renderAdminPage() {
               <div class="field"><label>مكافأة XP للأول</label><input class="input" id="trnXp" type="number" min="10" value="150" /></div>
               <div class="field"><label>المدة (أيام)</label><input class="input" id="trnDays" type="number" min="1" max="60" value="7" /></div>
             </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:10px;cursor:pointer;color:var(--muted);">
+              <input type="checkbox" id="trnAnnounceTg" checked />
+              إرسال إعلان البطولة تلقائياً عبر بوت تلجرام
+            </label>
             <button class="btn btn-primary btn-sm" type="submit">إطلاق البطولة</button>
           </form>
         </div>
@@ -202,14 +206,19 @@ export function renderAdminPage() {
               <div class="field"><label>تضمين الألعاب في المواقع الخارجية (Embed)</label><select class="select" id="setEmbeds"><option value="true">مسموح</option><option value="false">موقوف</option></select></div>
               <div style="border-top:1px solid var(--border);margin:12px 0;padding-top:10px;">
                 <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-                  <strong style="font-size:13.5px;">🔔 تنبيهات الإدارة الفورية (Telegram / Discord)</strong>
-                  <button class="btn btn-cyan btn-xs" type="button" id="testWebhookBtn">اختبار التنبيه</button>
+                  <strong style="font-size:13.5px;">🔔 تنبيهات الإدارة وبوت البطولات (Telegram / Discord)</strong>
+                  <div class="row" style="gap:6px;">
+                    <button class="btn btn-soft btn-xs" type="button" id="setupTgWebhookBtn">تفعيل أوامر البوت</button>
+                    <button class="btn btn-cyan btn-xs" type="button" id="testWebhookBtn">اختبار التنبيه</button>
+                  </div>
                 </div>
                 <div class="field"><label>رابط Discord Webhook</label><input class="input" id="setDiscord" dir="ltr" placeholder="https://discord.com/api/webhooks/..." /></div>
                 <div class="grid-2">
-                  <div class="field"><label>Telegram Bot Token</label><input class="input" id="setTgToken" dir="ltr" placeholder="123456:ABC..." /></div>
-                  <div class="field"><label>Telegram Chat ID</label><input class="input" id="setTgChat" dir="ltr" placeholder="-100..." /></div>
+                  <div class="field"><label>Telegram Bot Token</label><input class="input" id="setTgToken" dir="ltr" type="password" autocomplete="off" placeholder="123456:ABC..." /></div>
+                  <div class="field"><label>Telegram Chat ID (الإدارة)</label><input class="input" id="setTgChat" dir="ltr" placeholder="-100..." /></div>
                 </div>
+                <div class="field"><label>Telegram Chat ID لقناة/مجموعة البطولات (اختياري — إذا تركته فارغاً سيستخدم Chat ID الإدارة)</label><input class="input" id="setTgTrnChat" dir="ltr" placeholder="@your_channel أو -100..." /></div>
+                <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">💡 بعد حفظ التوكن اضغط <strong>«تفعيل أوامر البوت»</strong> لتعمل أوامر <code>/tournaments</code> و<code>/top</code> و<code>/games</code> و<code>/chatid</code> داخل بوتك مباشرة!</div>
               </div>
               <button class="btn btn-primary" type="submit" style="width:100%;">حفظ الإعدادات</button>
             </form>
@@ -405,6 +414,7 @@ export function renderAdminPage() {
         $('setDiscord').value = cfg.discord_webhook_url || '';
         $('setTgToken').value = cfg.telegram_bot_token || '';
         $('setTgChat').value = cfg.telegram_chat_id || '';
+        $('setTgTrnChat').value = cfg.telegram_tournaments_chat_id || '';
         $('trnGame').innerHTML = gamesList.filter((g) => g.status === 'live').map((g) => '<option value="' + g.id + '">' + window.ekgEsc(g.title_ar) + '</option>').join('');
         const trns = (trnRes && trnRes.tournaments) || [];
         $('admTrnList').innerHTML = trns.length ? trns.map((t) =>
@@ -412,7 +422,7 @@ export function renderAdminPage() {
           '<div><strong>🏆 ' + window.ekgEsc(t.title_ar) + '</strong> <span class="badge ' + (t.status === 'active' ? 'badge-ok' : '') + '">' + (t.status === 'active' ? 'نشطة' : 'منتهية') + '</span>' +
           '<div style="font-size:12px;color:var(--muted);">' + window.ekgEsc(t.game_title || '') + ' • ' + (t.players_count || 0) + ' مشارك • +' + t.xp_reward + ' XP</div></div>' +
           '<div class="row">' +
-          (t.status === 'active' ? '<button class="btn btn-ok btn-xs" type="button" data-trnend="' + t.id + '">إنهاء وتتويج</button>' : '') +
+          (t.status === 'active' ? '<button class="btn btn-cyan btn-xs" type="button" data-trnann="' + t.id + '">📣 تلجرام</button><button class="btn btn-ok btn-xs" type="button" data-trnend="' + t.id + '">إنهاء وتتويج</button>' : '') +
           '<button class="btn btn-danger btn-xs" type="button" data-trndel="' + t.id + '">حذف</button></div></div></div>'
         ).join('') : '<div class="card empty">لا توجد بطولات بعد</div>';
 
@@ -448,12 +458,29 @@ export function renderAdminPage() {
       $('trnForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await window.ekgApi('/api/admin/tournaments', {
+          const r = await window.ekgApi('/api/admin/tournaments', {
             method: 'POST',
-            body: { titleAr: $('trnTitle').value, gameId: $('trnGame').value, prizeText: $('trnPrize').value, xpReward: Number($('trnXp').value), durationDays: Number($('trnDays').value) }
+            body: {
+              titleAr: $('trnTitle').value,
+              gameId: $('trnGame').value,
+              prizeText: $('trnPrize').value,
+              xpReward: Number($('trnXp').value),
+              durationDays: Number($('trnDays').value),
+              announceTelegram: $('trnAnnounceTg').checked
+            }
           });
-          $('trnForm').reset(); window.ekgToast('تم إطلاق البطولة!'); loadAll();
+          $('trnForm').reset(); $('trnAnnounceTg').checked = true;
+          window.ekgToast(r.telegramSent ? 'تم إطلاق البطولة وإعلانها على تلجرام! ✅' : 'تم إطلاق البطولة!');
+          loadAll();
         } catch (err) { window.ekgToast(err.message); }
+      });
+      $('setupTgWebhookBtn').addEventListener('click', async () => {
+        const btn = $('setupTgWebhookBtn'); btn.disabled = true; btn.textContent = 'جاري التفعيل...';
+        try {
+          const r = await window.ekgApi('/api/admin/telegram/setup-webhook', { method: 'POST' });
+          window.ekgToast('تم تفعيل أوامر البوت @' + (r.botUsername || '') + ' بنجاح! ✅');
+        } catch (err) { window.ekgToast(err.message); }
+        finally { btn.disabled = false; btn.textContent = 'تفعيل أوامر البوت'; }
       });
       $('testWebhookBtn').addEventListener('click', async () => {
         try {
@@ -468,6 +495,12 @@ export function renderAdminPage() {
       });
 
       document.addEventListener('click', async (e) => {
+        const ta = e.target.closest('[data-trnann]');
+        if (ta) {
+          try { await window.ekgApi('/api/admin/tournaments/' + ta.dataset.trnann + '/announce', { method: 'POST' }); window.ekgToast('تم إرسال إعلان البطولة إلى تلجرام! 📣'); }
+          catch (err) { window.ekgToast(err.message); }
+          return;
+        }
         const te = e.target.closest('[data-trnend]');
         if (te && confirm('إنهاء البطولة وتتويج المراكز الـ 3 الأولى؟')) {
           const r = await window.ekgApi('/api/admin/tournaments/' + te.dataset.trnend + '/end', { method: 'POST' });
@@ -554,7 +587,8 @@ export function renderAdminPage() {
               embeds_enabled: $('setEmbeds').value,
               discord_webhook_url: $('setDiscord').value.trim(),
               telegram_bot_token: $('setTgToken').value.trim(),
-              telegram_chat_id: $('setTgChat').value.trim()
+              telegram_chat_id: $('setTgChat').value.trim(),
+              telegram_tournaments_chat_id: $('setTgTrnChat').value.trim()
             }
           });
           window.ekgToast('تم حفظ إعدادات المنصة');
