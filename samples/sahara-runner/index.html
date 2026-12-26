@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>عدّاء الصحراء — الكافي للألعاب</title>
+<script src="https://games.elkafi.app/play-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1020; font-family: system-ui, 'Cairo', sans-serif; color: #f8fafc; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; font-weight: 800; font-size: 16px; }
+  .pill { background: rgba(11,16,32,.72); border: 1px solid rgba(212,168,83,.45); color: #f4d382; padding: 6px 12px; border-radius: 999px; backdrop-filter: blur(6px); }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(6,8,13,.68); backdrop-filter: blur(6px); padding: 20px; }
+  .card { width: 100%; max-width: 340px; background: #101624; border: 1px solid rgba(212,168,83,.5); border-radius: 22px; padding: 22px; text-align: center; }
+  h1 { color: #d4a853; font-size: 26px; margin-bottom: 6px; }
+  p { color: #94a3b8; font-size: 13.5px; margin-bottom: 14px; line-height: 1.6; }
+  .btn { width: 100%; border: 0; border-radius: 14px; padding: 12px; font-weight: 900; font-size: 15px; cursor: pointer; font-family: inherit; margin-top: 8px; }
+  .btn-gold { background: linear-gradient(135deg, #d4a853, #f4d382); color: #161106; }
+  .btn-soft { background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,.12); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <span class="pill" id="scoreHud">النقاط: 0</span>
+  <span class="pill" id="bestHud">الأعلى: 0</span>
+</div>
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1 id="mTitle">عدّاء الصحراء</h1>
+    <p id="mSub">اقفز فوق الكثبان والصبار واجمع العملات الذهبية! اضغط الشاشة أو زر المسافة للقفز (يدعم القفز المزدوج).</p>
+    <button class="btn btn-gold" id="playBtn">ابدأ اللعب</button>
+    <button class="btn btn-soft" id="reviveBtn" style="display:none;">🎬 أكمل بإعلان بمكافأة</button>
+    <button class="btn btn-soft" id="challengeBtn" style="display:none;">🏆 تحدَّ صديقاً برقمك</button>
+  </div>
+</div>
+<script>
+(function () {
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const SDK = window.ElKafiPlaySDK;
+  let W = 0, H = 0, groundY = 0;
+  function resize() { W = cv.width = innerWidth * (devicePixelRatio || 1); H = cv.height = innerHeight * (devicePixelRatio || 1); groundY = H * 0.78; }
+  resize(); addEventListener('resize', resize);
+
+  let state = 'menu', score = 0, best = 0, speed = 7, frame = 0, reviveUsed = false, muted = false;
+  let obstacles = [], coins = [], particles = [], stars = [];
+  for (let i = 0; i < 45; i++) stars.push({ x: Math.random(), y: Math.random() * 0.65, r: 1 + Math.random() * 2 });
+  const player = { x: 0, y: 0, vy: 0, w: 42, h: 48, jumps: 0 };
+
+  if (SDK) {
+    SDK.game.onMuteChange((m) => { muted = m; });
+    SDK.cloud.get('high').then((d) => { if (d && d.best) { best = Number(d.best); syncHud(); } }).catch(() => {});
+  }
+
+  let audioCtx;
+  function beep(freq, dur) {
+    if (muted) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = freq; o.type = 'triangle';
+      g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch {}
+  }
+
+  function syncHud() {
+    document.getElementById('scoreHud').textContent = 'النقاط: ' + Math.floor(score);
+    document.getElementById('bestHud').textContent = 'الأعلى: ' + Math.floor(best);
+  }
+
+  function burst(x, y, col) {
+    for (let i = 0; i < 10; i++) particles.push({ x, y, vx: (Math.random() - .5) * 9, vy: (Math.random() - .5) * 9, life: 24, col });
+  }
+
+  function reset(keepScore) {
+    if (!keepScore) { score = 0; speed = 7.2; reviveUsed = false; }
+    obstacles = []; coins = []; particles = [];
+    player.x = Math.max(80, W * 0.16);
+    player.y = groundY - player.h * (devicePixelRatio || 1);
+    player.vy = 0; player.jumps = 0;
+    state = 'play';
+    document.getElementById('menu').style.display = 'none';
+    if (SDK) SDK.game.gameplayStart();
+  }
+
+  function jump() {
+    if (state !== 'play') return;
+    const dpr = devicePixelRatio || 1;
+    if (player.jumps < 2) {
+      player.vy = -14.5 * dpr;
+      player.jumps++;
+      beep(player.jumps === 1 ? 420 : 580, 0.12);
+      if (SDK) SDK.ui.vibrate(15);
+    }
+  }
+
+  function gameOver() {
+    state = 'over';
+    beep(160, 0.35);
+    if (SDK) { SDK.game.gameplayStop(); SDK.ui.vibrate(60); }
+    const finalScore = Math.floor(score);
+    if (finalScore > best) {
+      best = finalScore;
+      if (SDK) SDK.cloud.set({ best }, 'high').catch(() => {});
+    }
+    if (SDK && finalScore > 0) SDK.score.submit(finalScore).catch(() => {});
+    syncHud();
+    document.getElementById('mTitle').textContent = 'انتهت الجولة!';
+    document.getElementById('mSub').textContent = 'نتيجتك: ' + finalScore + ' نقطة • أعلى رقم: ' + Math.floor(best);
+    document.getElementById('playBtn').textContent = 'إعادة اللعب';
+    document.getElementById('reviveBtn').style.display = !reviveUsed && SDK ? 'block' : 'none';
+    document.getElementById('challengeBtn').style.display = finalScore > 0 && SDK ? 'block' : 'none';
+    document.getElementById('menu').style.display = 'flex';
+  }
+
+  document.getElementById('playBtn').onclick = () => reset(false);
+  document.getElementById('reviveBtn').onclick = async () => {
+    const res = await SDK.ad.rewardedBreak();
+    if (res && res.rewarded) { reviveUsed = true; reset(true); }
+  };
+  document.getElementById('challengeBtn').onclick = () => SDK.score.openChallenge(Math.floor(score));
+
+  cv.addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
+  addEventListener('keydown', (e) => { if ([' ', 'ArrowUp', 'w', 'W'].includes(e.key)) { e.preventDefault(); jump(); } });
+
+  function loop() {
+    requestAnimationFrame(loop);
+    const dpr = devicePixelRatio || 1;
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#070b18'); sky.addColorStop(0.6, '#182442'); sky.addColorStop(1, '#3b2d22');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(244,211,130,.7)';
+    stars.forEach((s) => { ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r * dpr, 0, Math.PI * 2); ctx.fill(); });
+    // Moon
+    ctx.fillStyle = '#f4d382'; ctx.beginPath(); ctx.arc(W * 0.82, H * 0.2, 34 * dpr, 0, Math.PI * 2); ctx.fill();
+    // Dunes
+    ctx.fillStyle = '#2b2019'; ctx.beginPath(); ctx.moveTo(0, groundY);
+    for (let x = 0; x <= W; x += 60) ctx.lineTo(x, groundY - Math.sin((x + frame * 1.4) * 0.004) * 26 * dpr);
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+    ctx.fillStyle = '#d4a853'; ctx.fillRect(0, groundY, W, 3 * dpr);
+
+    const pw = player.w * dpr, ph = player.h * dpr;
+    if (state === 'play') {
+      frame++;
+      speed = Math.min(16, 7.2 + frame * 0.0022);
+      score += speed * 0.04;
+      player.vy += 0.72 * dpr;
+      player.y += player.vy;
+      if (player.y >= groundY - ph) { player.y = groundY - ph; player.vy = 0; player.jumps = 0; }
+
+      if (frame % Math.max(46, Math.floor(96 - speed * 3.5)) === 0) {
+        const oh = (34 + Math.random() * 28) * dpr;
+        obstacles.push({ x: W + 40, w: 26 * dpr, h: oh });
+      }
+      if (frame % 75 === 0) {
+        coins.push({ x: W + 40, y: groundY - (75 + Math.random() * 85) * dpr, r: 13 * dpr });
+      }
+
+      obstacles.forEach((o) => { o.x -= speed * dpr; });
+      obstacles = obstacles.filter((o) => o.x + o.w > -20);
+      for (const o of obstacles) {
+        if (player.x + pw - 8 * dpr > o.x && player.x + 8 * dpr < o.x + o.w && player.y + ph - 6 * dpr > groundY - o.h) {
+          burst(player.x + pw / 2, player.y + ph / 2, '#f87171');
+          gameOver(); break;
+        }
+      }
+
+      coins.forEach((co) => { co.x -= speed * dpr; });
+      coins = coins.filter((co) => {
+        const dx = (player.x + pw / 2) - co.x, dy = (player.y + ph / 2) - co.y;
+        if (Math.hypot(dx, dy) < co.r + pw * 0.55) {
+          score += 25; beep(780, 0.09); burst(co.x, co.y, '#f4d382');
+          return false;
+        }
+        return co.x > -40;
+      });
+      if (frame % 6 === 0) syncHud();
+    }
+
+    // Draw obstacles
+    ctx.fillStyle = '#34d399';
+    obstacles.forEach((o) => {
+      ctx.beginPath(); ctx.roundRect(o.x, groundY - o.h, o.w, o.h, 8 * dpr); ctx.fill();
+    });
+    // Draw coins
+    coins.forEach((co) => {
+      ctx.fillStyle = '#f4d382'; ctx.beginPath(); ctx.arc(co.x, co.y, co.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#a6761b'; ctx.lineWidth = 3 * dpr; ctx.stroke();
+    });
+    // Draw player
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.roundRect(player.x, player.y, pw, ph, 12 * dpr); ctx.fill();
+    ctx.fillStyle = '#d4a853'; ctx.fillRect(player.x + 8 * dpr, player.y + 10 * dpr, pw - 16 * dpr, 10 * dpr);
+    // Particles
+    particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.life--; ctx.fillStyle = pt.col; ctx.globalAlpha = Math.max(0, pt.life / 24); ctx.fillRect(pt.x, pt.y, 6 * dpr, 6 * dpr); });
+    ctx.globalAlpha = 1;
+    particles = particles.filter((pt) => pt.life > 0);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

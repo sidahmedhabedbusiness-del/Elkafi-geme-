@@ -1,15 +1,18 @@
-/* El-Kafi PlaySDK v2.0 — Official HTML5 Game SDK for games.elkafi.app / play.elkafi.app
+/* El-Kafi PlaySDK v3.0 — Official HTML5 Game SDK for games.elkafi.app / play.elkafi.app
  * Usage inside your game <head>:
  *   <script src="https://games.elkafi.app/play-sdk.js"></script>
- * Features: Lifecycle, Midgame/Rewarded Ads, Automatic Crash Telemetry, Cloud/Local Saves,
- * Leaderboards, Score Challenges, Audio Mute Bridge, Virtual D-Pad Bridge, Haptics, Sitelock, Sandbox Debug.
+ * Features (backward-compatible with v1.0 & v2.0):
+ *   Lifecycle, Midgame/Rewarded Ads, Automatic Crash Telemetry, Real D1 Multi-Slot Cloud Saves,
+ *   Anti-Cheat Leaderboards, Score Challenges, Achievements, Audio Mute Bridge,
+ *   Multi-Touch Virtual Gamepad (D-Pad + A/B/Space), Haptics, Sitelock, Safe Origin Messaging.
  */
 (function () {
   'use strict';
-  if (window.ElKafiPlaySDK && window.ElKafiPlaySDK.isV2) return;
+  if (window.ElKafiPlaySDK && window.ElKafiPlaySDK.isV3) return;
 
-  const SDK_VERSION = 'PlaySDK/2.0';
-  const LEGACY_VERSION = 'PlaySDK/1.0';
+  const SDK_VERSION = 'PlaySDK/3.0';
+  const LEGACY_V2 = 'PlaySDK/2.0';
+  const LEGACY_V1 = 'PlaySDK/1.0';
   const params = new URLSearchParams(window.location.search);
   const PARENT_ORIGIN = params.get('portal') || 'https://games.elkafi.app';
   const SESSION_ID = params.get('sid') || '';
@@ -18,23 +21,33 @@
   const IS_SANDBOX = params.get('mode') === 'sandbox';
   const ALLOWED_HOSTS = ['elkafi.app', 'localhost', '127.0.0.1'];
 
+  const safeTargetOrigin = (function () {
+    try {
+      var u = new URL(PARENT_ORIGIN);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
+    } catch (_) {}
+    return '*';
+  })();
+
   const pending = new Map();
   const seenErrors = new Set();
   const muteListeners = [];
   const pauseListeners = [];
   const resumeListeners = [];
   const resizeListeners = [];
+  const keyListeners = [];
 
   let audioMuted = false;
   let paused = false;
   let debugMode = IS_SANDBOX || params.get('debug') === '1';
   let errorCount = 0;
   let lastErrorAt = 0;
+  const sessionStartMs = Date.now();
 
   function log() {
     if (!debugMode || !window.console) return;
     var args = Array.prototype.slice.call(arguments);
-    args.unshift('[ElKafi PlaySDK v2]');
+    args.unshift('[ElKafi PlaySDK v3]');
     console.log.apply(console, args);
   }
 
@@ -72,7 +85,7 @@
           sessionId: SESSION_ID,
           gameId: GAME_ID,
           versionId: VERSION_ID
-        }, '*');
+        }, safeTargetOrigin);
       } catch (err) {
         clearTimeout(timer);
         pending.delete(reqId);
@@ -81,15 +94,17 @@
     });
   }
 
-  function dispatchKey(eventType, key) {
+  function dispatchKey(eventType, key, code) {
     if (!key) return;
+    var evCode = code || (key === ' ' ? 'Space' : key);
     var target = document.activeElement && document.activeElement !== document.body ? document.activeElement : window;
     try {
-      var ev = new KeyboardEvent(eventType, { key: key, code: key, bubbles: true, cancelable: true });
+      var ev = new KeyboardEvent(eventType, { key: key, code: evCode, bubbles: true, cancelable: true });
       target.dispatchEvent(ev);
       if (target !== window) window.dispatchEvent(ev);
       if (document !== target) document.dispatchEvent(ev);
     } catch (_) {}
+    keyListeners.forEach(function (fn) { try { fn(eventType, key, evCode); } catch (_) {} });
   }
 
   function setMute(next) {
@@ -104,22 +119,33 @@
     list.forEach(function (fn) { try { fn(); } catch (_) {} });
   }
 
+  function isTrustedEventOrigin(origin) {
+    if (!origin || origin === 'null') return false;
+    if (safeTargetOrigin !== '*' && origin === safeTargetOrigin) return true;
+    try {
+      var h = new URL(origin).hostname.toLowerCase();
+      return ALLOWED_HOSTS.some(function (a) { return h === a || h.endsWith('.' + a); });
+    } catch (_) {
+      return false;
+    }
+  }
+
   window.addEventListener('message', function (event) {
+    if (hasParent() && !isTrustedEventOrigin(event.origin)) return;
     var msg = event.data;
     if (!msg || typeof msg !== 'object') return;
 
-    // Virtual D-Pad & quick mute bridge from El-Kafi player toolbar
+    // Virtual Gamepad & quick mute bridge from El-Kafi player toolbar
     if (msg.type === 'elkafi:mute') { setMute(msg.muted); return; }
-    if (msg.type === 'elkafi:key') { dispatchKey(msg.event || 'keydown', msg.key); return; }
+    if (msg.type === 'elkafi:key') { dispatchKey(msg.event || 'keydown', msg.key, msg.code); return; }
 
-    // Official PlaySDK response or event (supports v2.0 and v1.0)
-    if (msg.sdk !== SDK_VERSION && msg.sdk !== LEGACY_VERSION) return;
+    if (msg.sdk !== SDK_VERSION && msg.sdk !== LEGACY_V2 && msg.sdk !== LEGACY_V1) return;
 
     if (msg.type === 'event') {
       if (msg.name === 'muteAudio') setMute(msg.payload && msg.payload.muted);
       else if (msg.name === 'pause') setPaused(true);
       else if (msg.name === 'resume') setPaused(false);
-      else if (msg.name === 'key') dispatchKey(msg.payload && msg.payload.event, msg.payload && msg.payload.key);
+      else if (msg.name === 'key') dispatchKey(msg.payload && msg.payload.event, msg.payload && msg.payload.key, msg.payload && msg.payload.code);
       return;
     }
 
@@ -138,7 +164,6 @@
     });
   });
 
-  // Prevent arrow keys, spacebar, and wheel from scrolling parent portal
   window.addEventListener('wheel', function (e) { if (hasParent()) e.preventDefault(); }, { passive: false });
   window.addEventListener('keydown', function (e) {
     if (hasParent() && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].indexOf(e.key) !== -1) {
@@ -146,7 +171,7 @@
     }
   });
 
-  // Automatic deduplicated & rate-limited crash/error reporter
+  // Deduplicated & rate-limited crash reporter
   function reportError(message, source, line, col, stack) {
     var text = String(message || 'Unknown error').slice(0, 300);
     var key = text + '|' + (source || '') + '|' + (line || 0);
@@ -174,7 +199,6 @@
     reportError((r && r.message) || r, 'Promise', 0, 0, r && r.stack);
   });
 
-  // Sitelock check (allows elkafi.app subdomains and localhost for dev)
   function isAllowedOrigin() {
     if (!hasParent()) return true;
     try {
@@ -191,6 +215,7 @@
   var PlaySDK = {
     version: SDK_VERSION,
     isV2: true,
+    isV3: true,
 
     async init(opts) {
       opts = opts || {};
@@ -217,7 +242,6 @@
       }
     },
 
-    // Game Lifecycle & Audio/Pause Hooks
     game: {
       loadingStart: function () { return send('game', 'loadingStart').catch(function () {}); },
       loadingStop: function () { return send('game', 'loadingStop').catch(function () {}); },
@@ -225,6 +249,7 @@
       gameplayStart: function () { return send('game', 'gameplayStart').catch(function () {}); },
       gameplayStop: function () { return send('game', 'gameplayStop').catch(function () {}); },
       happyTime: function (intensity) { return send('game', 'happyTime', { intensity: Number(intensity || 1) }).catch(function () {}); },
+      getSessionDuration: function () { return Math.floor((Date.now() - sessionStartMs) / 1000); },
       isMuted: function () { return audioMuted; },
       isPaused: function () { return paused; },
       onMuteChange: function (fn) { if (typeof fn === 'function') muteListeners.push(fn); },
@@ -233,7 +258,10 @@
       onResize: function (fn) { if (typeof fn === 'function') resizeListeners.push(fn); }
     },
 
-    // Server-Controlled Ads (Midgame & Rewarded) with automatic pause/resume & sandbox preview
+    input: {
+      onKey: function (fn) { if (typeof fn === 'function') keyListeners.push(fn); }
+    },
+
     ad: {
       async requestBreak(type, hooks) {
         type = type === 'rewarded' ? 'rewarded' : 'midgame';
@@ -241,7 +269,7 @@
         setPaused(true);
         if (hooks.onStart) try { hooks.onStart(); } catch (_) {}
         try {
-          var res = await send('ad', 'requestBreak', { type: type }, 30000);
+          var res = await send('ad', 'requestBreak', { type: type }, 35000);
           var out = res || { shown: false, rewarded: false };
           setPaused(false);
           if (hooks.onFinish) try { hooks.onFinish(out); } catch (_) {}
@@ -257,7 +285,6 @@
       rewardedBreak: function (hooks) { return PlaySDK.ad.requestBreak('rewarded', hooks); }
     },
 
-    // Crash / Error Telemetry & Custom Events
     telemetry: {
       reportError: reportError,
       event: function (name, data) {
@@ -265,13 +292,15 @@
       }
     },
 
-    // Multi-Slot Save Storage (Cloud bridge + Instant localStorage fallback)
     cloud: {
       async get(slot) {
         slot = String(slot || 'default').slice(0, 32);
         try {
-          var res = await send('cloud', 'get', { slot: slot }, 6000);
-          if (res && res.data !== undefined && res.data !== null) return res.data;
+          var res = await send('cloud', 'get', { slot: slot }, 7000);
+          if (res && res.data !== undefined && res.data !== null) {
+            try { localStorage.setItem(localPrefix + slot, JSON.stringify(res.data)); } catch (_) {}
+            return res.data;
+          }
         } catch (_) {}
         try {
           var raw = localStorage.getItem(localPrefix + slot);
@@ -283,26 +312,29 @@
         var raw = JSON.stringify(data === undefined ? null : data);
         if (raw.length > 65536) return Promise.reject({ code: 'quota_exceeded', message: 'Max save size is 64KB' });
         try { localStorage.setItem(localPrefix + slot, raw); } catch (_) {}
-        return send('cloud', 'set', { slot: slot, data: data }, 6000).catch(function () { return { ok: true, localOnly: true }; });
+        return send('cloud', 'set', { slot: slot, data: data }, 7000).catch(function () { return { ok: true, localOnly: true }; });
       },
       async remove(slot) {
         slot = String(slot || 'default').slice(0, 32);
         try { localStorage.removeItem(localPrefix + slot); } catch (_) {}
-        return send('cloud', 'remove', { slot: slot }, 6000).catch(function () { return { ok: true }; });
+        return send('cloud', 'remove', { slot: slot }, 7000).catch(function () { return { ok: true }; });
       }
     },
 
-    // Leaderboards & Score Challenges
     score: {
-      submit: function (score) { return send('score', 'submit', { score: Number(score) }); },
+      submit: function (score) { return send('score', 'submit', { score: Number(score), sessionId: SESSION_ID }); },
       getLeaderboard: function () { return send('score', 'leaderboard', {}); },
       openChallenge: function (score) { return send('challenge', 'open', { score: Number(score || 0) }); }
     },
 
-    // User, Environment & Portal UI Helpers
+    achievements: {
+      list: function () { return send('achievements', 'list', {}, 6000).catch(function () { return { achievements: [] }; }); }
+    },
+
     user: {
       getInfo: function () { return send('user', 'getInfo', {}, 5000).catch(function () { return null; }); }
     },
+
     ui: {
       toast: function (message) { return send('ui', 'toast', { message: String(message || '').slice(0, 140) }, 3000).catch(function () {}); },
       requestFullscreen: function () { return send('ui', 'fullscreen', {}, 3000).catch(function () {}); },
@@ -310,6 +342,7 @@
         try { if (navigator.vibrate) navigator.vibrate(Math.min(200, Math.max(10, Number(ms || 30)))); } catch (_) {}
       }
     },
+
     env: {
       isAllowedOrigin: isAllowedOrigin,
       isSandbox: IS_SANDBOX,
@@ -320,7 +353,6 @@
   };
 
   window.ElKafiPlaySDK = PlaySDK;
-  // Auto-init silently if inside El-Kafi portal
   if (hasParent() && !window.__EKG_MANUAL_INIT) {
     PlaySDK.init();
   }

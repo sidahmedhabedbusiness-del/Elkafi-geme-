@@ -1,34 +1,60 @@
-// src/pages/account.js — El-Kafi Games v5 Account (Streaks + Offline Storage Manager + Data Saver + Font Scale + Dev Request)
+// src/pages/account.js — El-Kafi Games v6 Account (XP Progress + Heatmap + 12 Achievements + Challenges + Cloud Saves + Profile Edit)
 import { renderLayout } from '../layout.js';
 
 export function renderAccountPage() {
   const body = `
-    <div id="authBox" class="card" style="max-width:460px;margin:16px auto;">
-      <h1 style="font-size:20px;font-weight:900;margin-bottom:4px;">حسابك في الكافي للألعاب</h1>
-      <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">سجّل الدخول لحفظ نقاطك، سلاسل اللعب اليومية، والمفضلة.</p>
+    <style>
+      .avatar-lg {
+        width: 58px; height: 58px; border-radius: 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #161106; font-weight: 900; font-size: 24px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      }
+      .ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+      .ach-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 12px; opacity: .52; transition: all .2s; }
+      .ach-card.on { opacity: 1; border-color: var(--border-strong); background: var(--accent-soft); }
+      .ach-icon { font-size: 24px; margin-bottom: 4px; }
+      .heat-row { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; margin-top: 8px; }
+      .heat-cell { aspect-ratio: 1; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }
+      .heat-cell.l1 { background: rgba(212,168,83,.28); border-color: rgba(212,168,83,.4); }
+      .heat-cell.l2 { background: rgba(212,168,83,.62); border-color: rgba(212,168,83,.75); }
+      .heat-cell.l3 { background: #d4a853; border-color: #f4d382; }
+    </style>
+
+    <div id="authBox" class="card" style="max-width:460px;margin:18px auto;">
+      <h1 style="font-size:21px;font-weight:900;margin-bottom:4px;">حسابك في الكافي للألعاب</h1>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">سجّل الدخول للحفظ السحابي، لوحات الصدارة، التحديات الأسبوعية، والإنجازات.</p>
       <div class="tabs" style="margin-bottom:12px;">
         <button class="tab-btn active" type="button" id="mLogin">تسجيل الدخول</button>
         <button class="tab-btn" type="button" id="mReg">حساب جديد</button>
       </div>
       <form id="authForm">
-        <div class="field" id="nameWrap" style="display:none;"><label>الاسم المعروض</label><input class="input" id="displayName" maxlength="40" /></div>
+        <div class="field" id="nameWrap" style="display:none;"><label>الاسم المعروض</label><input class="input" id="displayName" maxlength="40" placeholder="مثال: بطل الكافي" /></div>
         <div class="field"><label>البريد الإلكتروني</label><input class="input" id="email" type="email" required /></div>
-        <div class="field"><label>كلمة المرور</label><input class="input" id="password" type="password" required minlength="6" /></div>
+        <div class="field"><label>كلمة المرور (8 أحرف على الأقل)</label><input class="input" id="password" type="password" required minlength="8" /></div>
         <button class="btn btn-primary" type="submit" style="width:100%;" id="authSubmit">دخول</button>
       </form>
     </div>
 
     <div id="profileBox" style="display:none;">
       <div class="card" style="margin-bottom:14px;">
-        <div class="row" style="justify-content:space-between;">
-          <div>
-            <h1 id="pName" style="font-size:21px;font-weight:900;"></h1>
-            <div id="pEmail" style="font-size:13px;color:var(--muted);"></div>
+        <div class="row" style="justify-content:space-between;align-items:center;">
+          <div class="row" style="flex:1;min-width:220px;">
+            <div class="avatar-lg" id="pAvatar">ل</div>
+            <div style="min-width:0;flex:1;">
+              <div class="row" style="gap:7px;">
+                <h1 id="pName" style="font-size:20px;font-weight:900;"></h1>
+                <span class="badge badge-gold" id="pRole">لاعب</span>
+              </div>
+              <div id="pEmail" style="font-size:12.5px;color:var(--muted);"></div>
+              <div style="margin-top:8px;max-width:340px;">
+                <div class="row" style="justify-content:space-between;font-size:11px;font-weight:800;margin-bottom:4px;">
+                  <span id="xpLvlTxt">المستوى 1</span>
+                  <span id="xpNextTxt" style="color:var(--accent);">0 / 100 XP</span>
+                </div>
+                <div class="prog-track"><div class="prog-fill" id="xpBar" style="width:0%;"></div></div>
+              </div>
+            </div>
           </div>
-          <div class="row">
-            <span class="badge badge-gold" id="pRole">لاعب</span>
-            <button class="btn btn-danger btn-sm" type="button" id="logoutBtn">خروج</button>
-          </div>
+          <button class="btn btn-danger btn-sm" type="button" id="logoutBtn">خروج</button>
         </div>
       </div>
 
@@ -36,49 +62,98 @@ export function renderAccountPage() {
         <div class="kpi"><div class="kpi-val" id="kLvl">1</div><div class="kpi-lbl">المستوى</div></div>
         <div class="kpi"><div class="kpi-val" id="kXp">0</div><div class="kpi-lbl">نقاط الخبرة (XP)</div></div>
         <div class="kpi"><div class="kpi-val" id="kStreak">0</div><div class="kpi-lbl">سلسلة اللعب (أيام)</div></div>
-        <div class="kpi"><div class="kpi-val" id="kSessions">0</div><div class="kpi-lbl">إجمالي الجلسات</div></div>
+        <div class="kpi"><div class="kpi-val" id="kAch">0/12</div><div class="kpi-lbl">الإنجازات</div></div>
       </div>
 
-      <div class="grid-2">
-        <section class="card" id="devReqCard">
-          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:8px;">طلب صلاحية مطور</h2>
-          <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">ارفع ألعابك HTML5 واحصل على أرباحك عبر بنكيلي أو سداد أو مصرفي.</p>
-          <form id="devReqForm">
-            <div class="field"><label>اسم الاستوديو / المطور</label><input class="input" id="drStudio" required /></div>
-            <div class="field"><label>رابط أعمالك (اختياري)</label><input class="input" id="drUrl" type="url" placeholder="https://" /></div>
-            <div class="field"><label>لماذا تريد النشر؟</label><textarea class="textarea" id="drReason" required></textarea></div>
-            <button class="btn btn-primary btn-sm" type="submit">إرسال الطلب للمراجعة</button>
-          </form>
-        </section>
-
-        <section class="card">
-          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">الشارات وإعدادات التجربة</h2>
-          <div class="row" id="badgesWrap" style="margin-bottom:14px;"></div>
-
-          <div class="field">
-            <label>حجم الخط (الوصولية)</label>
-            <select class="select" id="fontScaleSel">
-              <option value="md">طبيعي</option>
-              <option value="lg">كبير</option>
-              <option value="xl">أكبر</option>
-            </select>
-          </div>
-          <div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);">
-            <div>
-              <strong style="font-size:13px;">وضع توفير البيانات والحركة</strong>
-              <div style="font-size:11.5px;color:var(--muted);">يوقف الحركات الخلفية لتسريع الهاتف</div>
-            </div>
-            <button class="btn btn-soft btn-sm" type="button" id="saverToggleBtn">تفعيل</button>
-          </div>
-          <div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);">
-            <div>
-              <strong style="font-size:13px;">التخزين أوفلاين (<span id="offlineCount">0</span> لعبة)</strong>
-              <div style="font-size:11.5px;color:var(--muted);">قائمة اللعب لاحقاً: <span id="watchCount">0</span> لعبة</div>
-            </div>
-            <button class="btn btn-danger btn-sm" type="button" id="clearOfflineBtn">مسح الذاكرة</button>
-          </div>
-        </section>
+      <div class="tabs" id="accTabs">
+        <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
+        <button class="tab-btn" type="button" data-tab="challenges">التحديات</button>
+        <button class="tab-btn" type="button" data-tab="saves">الحفظ السحابي</button>
+        <button class="tab-btn" type="button" data-tab="settings">الإعدادات والأمان</button>
       </div>
+
+      <section class="tab-panel active" id="tab-overview">
+        <div class="card" style="margin-bottom:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:14.5px;">نشاط آخر 14 يوماً</strong>
+            <span style="font-size:12px;color:var(--muted);">إجمالي الجلسات: <strong id="kSessions">0</strong> • أطول سلسلة: <strong id="kLongStreak">0</strong> يوم</span>
+          </div>
+          <div class="heat-row" id="heatRow"></div>
+        </div>
+        <div class="card">
+          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">🏅 الإنجازات والشارات</h2>
+          <div class="ach-grid" id="achGrid"><div class="empty">جاري التحميل...</div></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-challenges">
+        <div id="accChallenges" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
+      </section>
+
+      <section class="tab-panel" id="tab-saves">
+        <div class="card" style="margin-bottom:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <strong style="font-size:14px;">الذاكرة أوفلاين على هذا الجهاز (<span id="offlineCount">0</span> لعبة)</strong>
+              <div style="font-size:12px;color:var(--muted);">قائمة اللعب لاحقاً: <span id="watchCount">0</span> لعبة</div>
+            </div>
+            <button class="btn btn-danger btn-sm" type="button" id="clearOfflineBtn">مسح ذاكرة الجهاز</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">☁️ ملفات الحفظ السحابي (D1)</h2>
+          <div id="cloudSavesList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">جاري التحميل...</div></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-settings">
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">تعديل البيانات الشخصية</h2>
+            <form id="profileForm" style="margin-bottom:14px;">
+              <div class="field"><label>الاسم المعروض</label><input class="input" id="editNameInput" maxlength="60" required /></div>
+              <button class="btn btn-primary btn-sm" type="submit">حفظ الاسم</button>
+            </form>
+            <form id="passForm" style="padding-top:12px;border-top:1px solid var(--border);">
+              <strong style="display:block;font-size:13.5px;margin-bottom:8px;">تغيير كلمة المرور</strong>
+              <div class="field"><label>كلمة المرور الحالية</label><input class="input" id="curPass" type="password" required /></div>
+              <div class="field"><label>كلمة المرور الجديدة (8 أحرف+)</label><input class="input" id="newPass" type="password" minlength="8" required /></div>
+              <button class="btn btn-soft btn-sm" type="submit">تحديث كلمة المرور</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:15.5px;font-weight:900;margin-bottom:10px;">تفضيلات التجربة</h2>
+            <div class="field">
+              <label>حجم الخط (الوصولية)</label>
+              <select class="select" id="fontScaleSel">
+                <option value="md">طبيعي</option>
+                <option value="lg">كبير</option>
+                <option value="xl">أكبر</option>
+              </select>
+            </div>
+            <div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);">
+              <div>
+                <strong style="font-size:13px;">وضع توفير البيانات والحركة</strong>
+                <div style="font-size:11.5px;color:var(--muted);">يوقف الحركات الخلفية لتسريع الهاتف</div>
+              </div>
+              <button class="btn btn-soft btn-sm" type="button" id="saverToggleBtn">تفعيل</button>
+            </div>
+
+            <div id="devReqCard" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+              <h3 style="font-size:14.5px;font-weight:900;margin-bottom:6px;">طلب صلاحية مطور</h3>
+              <div id="devReqStatusBox" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border-strong);font-size:12.5px;"></div>
+              <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">ارفع ألعابك HTML5 واحصل على أرباحك عبر بنكيلي أو سداد أو مصرفي.</p>
+              <form id="devReqForm">
+                <div class="field"><label>اسم الاستوديو / المطور</label><input class="input" id="drStudio" required /></div>
+                <div class="field"><label>رابط أعمالك (اختياري)</label><input class="input" id="drUrl" type="url" placeholder="https://" /></div>
+                <div class="field"><label>لماذا تريد النشر؟</label><textarea class="textarea" id="drReason" required></textarea></div>
+                <button class="btn btn-primary btn-sm" type="submit">إرسال الطلب للمراجعة</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   `;
 
@@ -111,31 +186,141 @@ export function renderAccountPage() {
 
       $('authBox').style.display = 'none';
       $('profileBox').style.display = 'block';
-      $('pName').textContent = u.display_name || 'لاعب';
+      const displayName = u.displayName || u.display_name || 'لاعب';
+      $('pName').textContent = displayName;
+      $('pAvatar').textContent = displayName.trim().charAt(0).toUpperCase() || 'ل';
+      $('editNameInput').value = displayName;
       $('pEmail').textContent = u.email;
       const roleMap = { admin: 'مدير', dev: 'مطور معتمد', player: 'لاعب' };
       $('pRole').textContent = roleMap[u.role] || 'لاعب';
       if (u.role === 'dev' || u.role === 'admin') $('devReqCard').style.display = 'none';
 
-      const xp = u.xp || 0;
+      const xp = Number(u.xp || 0);
+      const lvl = Math.floor(xp / 100) + 1;
+      const into = xp % 100;
       $('kXp').textContent = xp;
-      $('kLvl').textContent = Math.floor(xp / 100) + 1;
+      $('kLvl').textContent = lvl;
+      $('xpLvlTxt').textContent = 'المستوى ' + lvl;
+      $('xpNextTxt').textContent = into + ' / 100 XP للمستوى التالي';
+      $('xpBar').style.width = into + '%';
 
-      const badges = [];
-      if (xp >= 10) badges.push('بداية قوية');
-      if (xp >= 100) badges.push('لاعب نشط');
-      if (u.role === 'dev' || u.role === 'admin') badges.push('صانع ألعاب');
-      $('badgesWrap').innerHTML = (badges.length ? badges : ['لاعب جديد']).map((b) => '<span class="badge badge-gold">' + b + '</span>').join('');
+      $('accTabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-tab]');
+        if (!b) return;
+        document.querySelectorAll('#accTabs .tab-btn').forEach((x) => x.classList.toggle('active', x === b));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
+      });
 
+      // Stats + Activity Heatmap + Achievements + Dev Request Status
       window.ekgApi('/api/account/stats').then((st) => {
         $('kStreak').textContent = st.streak || 0;
+        $('kLongStreak').textContent = st.longestStreak || 0;
         $('kSessions').textContent = st.totalSessions || 0;
-        if ((st.current_streak || st.streak || 0) >= 3) {
-          $('badgesWrap').innerHTML += '<span class="badge badge-ok">مثابر ' + st.streak + ' أيام</span>';
+
+        // 14-day heatmap
+        const map = new Map((st.activityDays || []).map((d) => [d.day, Number(d.sessions || 0)]));
+        const cells = [];
+        for (let i = 13; i >= 0; i--) {
+          const dt = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+          const c = map.get(dt) || 0;
+          const cls = c >= 5 ? 'l3' : (c >= 2 ? 'l2' : (c >= 1 ? 'l1' : ''));
+          cells.push('<div class="heat-cell ' + cls + '" title="' + dt + ': ' + c + ' جلسة"></div>');
+        }
+        $('heatRow').innerHTML = cells.join('');
+
+        // Achievements
+        const achs = st.achievements || [];
+        const unlockedCount = achs.filter((a) => a.unlocked).length;
+        $('kAch').textContent = unlockedCount + '/' + achs.length;
+        $('achGrid').innerHTML = achs.map((a) =>
+          '<div class="ach-card ' + (a.unlocked ? 'on' : '') + '">' +
+          '<div class="row" style="justify-content:space-between;"><span class="ach-icon">' + a.icon + '</span>' +
+          '<span class="badge ' + (a.unlocked ? 'badge-gold' : '') + '">+' + a.xp + ' XP</span></div>' +
+          '<strong style="font-size:13px;display:block;">' + window.ekgEsc(a.title) + '</strong>' +
+          '<div style="font-size:11.5px;color:var(--muted);">' + window.ekgEsc(a.desc) + '</div></div>'
+        ).join('');
+
+        // Developer Request status
+        const dr = st.developerRequest;
+        if (dr && $('devReqStatusBox')) {
+          const stLbl = dr.status === 'approved' ? 'مقبول' : (dr.status === 'rejected' ? 'مرفوض' : 'قيد المراجعة');
+          $('devReqStatusBox').style.display = 'block';
+          $('devReqStatusBox').innerHTML = '<strong>حالة طلبك الأخير (' + window.ekgEsc(dr.studio_name) + '):</strong> <span class="badge badge-gold">' + stLbl + '</span>' +
+            (dr.admin_note ? '<div style="margin-top:4px;color:var(--muted);">ملاحظة الإدارة: ' + window.ekgEsc(dr.admin_note) + '</div>' : '');
         }
       }).catch(() => {});
 
-      // Preferences: Font Scale, Data Saver, Offline Cache
+      async function loadAccChallenges() {
+        try {
+          const d = await window.ekgApi('/api/challenges');
+          const list = d.challenges || [];
+          $('accChallenges').innerHTML = list.length ? list.map((ch) => {
+            const pct = Math.min(100, Math.round((ch.progress / Math.max(1, ch.target_value)) * 100));
+            return '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px;">' +
+              '<strong>' + window.ekgEsc(ch.title_ar) + '</strong><span class="badge badge-gold">+' + ch.xp_reward + ' XP</span></div>' +
+              '<div style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">' + window.ekgEsc(ch.description_ar || '') + '</div>' +
+              '<div class="prog-track" style="margin-bottom:8px;"><div class="prog-fill" style="width:' + pct + '%;"></div></div>' +
+              '<div class="row" style="justify-content:space-between;font-size:12px;"><span>' + ch.progress + ' / ' + ch.target_value + '</span>' +
+              (ch.claimed ? '<span class="badge badge-ok">تم الاستلام ✓</span>' :
+                (ch.completed ? '<button class="btn btn-primary btn-sm" type="button" data-claim="' + window.ekgEsc(ch.id) + '">استلام المكافأة</button>' : '<span style="color:var(--accent);">' + pct + '%</span>')) +
+              '</div></div>';
+          }).join('') : '<div class="card empty">لا توجد تحديات نشطة حالياً</div>';
+        } catch {}
+      }
+      $('accChallenges').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-claim]');
+        if (!b) return;
+        try {
+          const r = await window.ekgApi('/api/challenges/' + encodeURIComponent(b.dataset.claim) + '/claim', { method: 'POST' });
+          window.ekgToast('تم استلام +' + r.xpReward + ' XP 🎉');
+          loadAccChallenges();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      loadAccChallenges();
+
+      async function loadCloudSaves() {
+        try {
+          const d = await window.ekgApi('/api/account/saves');
+          const list = d.saves || [];
+          $('cloudSavesList').innerHTML = list.length ? list.map((s) =>
+            '<div class="row" style="justify-content:space-between;padding:9px 11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">' +
+            '<div><strong>' + window.ekgEsc(s.title_ar || s.game_id) + '</strong> <span class="badge">' + window.ekgEsc(s.slot) + '</span>' +
+            '<div style="font-size:11.5px;color:var(--muted);">' + Math.max(1, Math.round((s.size_bytes || 0) / 1024)) + ' KB • ' + window.ekgTimeAgo(s.updated_at) + '</div></div>' +
+            '<button class="btn btn-danger btn-xs" type="button" data-delsave="' + window.ekgEsc(s.game_id) + '" data-slot="' + window.ekgEsc(s.slot) + '">حذف</button></div>'
+          ).join('') : '<div class="empty">لا توجد حفظات سحابية بعد. ستُحفظ ألعاب PlaySDK تلقائياً هنا!</div>';
+        } catch {}
+      }
+      $('cloudSavesList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-delsave]');
+        if (!b || !confirm('حذف ملف الحفظ السحابي؟')) return;
+        try {
+          await window.ekgApi('/api/games/' + encodeURIComponent(b.dataset.delsave) + '/save?slot=' + encodeURIComponent(b.dataset.slot), { method: 'DELETE' });
+          window.ekgToast('تم حذف الحفظ');
+          loadCloudSaves();
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      loadCloudSaves();
+
+      // Profile & Password
+      $('profileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const r = await window.ekgApi('/api/account/profile', { method: 'PUT', body: { displayName: $('editNameInput').value } });
+          $('pName').textContent = r.displayName;
+          $('pAvatar').textContent = r.displayName.charAt(0).toUpperCase();
+          window.ekgToast('تم تحديث الاسم بنجاح');
+        } catch (err) { window.ekgToast(err.message); }
+      });
+      $('passForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await window.ekgApi('/api/account/password', { method: 'POST', body: { currentPassword: $('curPass').value, newPassword: $('newPass').value } });
+          $('passForm').reset();
+          window.ekgToast('تم تحديث كلمة المرور وتسجيل الخروج من الأجهزة الأخرى');
+        } catch (err) { window.ekgToast(err.message); }
+      });
+
+      // Preferences
       const fs = $('fontScaleSel');
       fs.value = localStorage.getItem('ekg_font_scale') || 'md';
       fs.addEventListener('change', () => {
@@ -143,7 +328,6 @@ export function renderAccountPage() {
         document.documentElement.dataset.font = fs.value;
         window.ekgToast('تم تحديث حجم الخط');
       });
-
       const svBtn = $('saverToggleBtn');
       function syncSaver() {
         const on = localStorage.getItem('ekg_saver') === '1';
@@ -164,10 +348,10 @@ export function renderAccountPage() {
       $('offlineCount').textContent = off.length;
       $('watchCount').textContent = wl.length;
       $('clearOfflineBtn').addEventListener('click', async () => {
-        if ('caches' in window) await caches.delete('ekg-offline-v1').catch(() => {});
+        if ('caches' in window) await caches.delete('ekg-offline-v2').catch(() => {});
         localStorage.removeItem('ekg_offline_games');
         $('offlineCount').textContent = '0';
-        window.ekgToast('تم مسح الذاكرة المؤقتة أوفلاين');
+        window.ekgToast('تم مسح ذاكرة الأوفلاين');
       });
 
       $('logoutBtn').addEventListener('click', async () => {

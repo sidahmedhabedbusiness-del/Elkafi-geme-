@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>ذاكرة الكافي الذهبية</title>
+<script src="https://games.elkafi.app/play-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body { min-height: 100vh; background: radial-gradient(circle at top, #172038, #070a12); color: #f8fafc; font-family: system-ui, 'Cairo', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 14px; }
+  .top { width: 100%; max-width: 420px; display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 14px; }
+  .pill { background: rgba(16,22,36,.85); border: 1px solid rgba(212,168,83,.4); color: #f4d382; padding: 6px 12px; border-radius: 999px; }
+  .grid { width: 100%; max-width: 420px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { aspect-ratio: 1; border-radius: 16px; border: 1px solid rgba(255,255,255,.12); background: #141c2e; font-size: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .18s, background .2s, border-color .2s; }
+  .tile:active { transform: scale(.93); }
+  .tile.open { background: #1f2b45; border-color: #d4a853; }
+  .tile.matched { background: rgba(52,211,153,.18); border-color: #34d399; pointer-events: none; }
+  .btn { border: 0; border-radius: 13px; padding: 10px 18px; font-weight: 900; font-size: 14px; cursor: pointer; background: linear-gradient(135deg, #d4a853, #f4d382); color: #161106; font-family: inherit; }
+  .msg { font-size: 13.5px; color: #94a3b8; font-weight: 700; text-align: center; min-height: 22px; }
+</style>
+</head>
+<body>
+  <h1 style="color:#d4a853;font-size:24px;">🧠 ذاكرة الكافي الذهبية</h1>
+  <div class="top">
+    <span class="pill" id="movesEl">الحركات: 0</span>
+    <span class="pill" id="scoreEl">النقاط: 0</span>
+    <span class="pill" id="bestEl">الأعلى: 0</span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="msg" id="msg">طابق كل زوجين بأقل عدد من الحركات!</div>
+  <div style="display:flex;gap:8px;">
+    <button class="btn" id="restartBtn">جولة جديدة</button>
+    <button class="btn" id="chBtn" style="display:none;background:#1e293b;color:#f8fafc;border:1px solid rgba(255,255,255,.16);">تحدَّ صديقاً</button>
+  </div>
+<script>
+(function () {
+  const SDK = window.ElKafiPlaySDK;
+  const SYMS = ['🎮', '🔥', '👑', '⚡', '💎', '🚀', '🎯', '🌟'];
+  let deck = [], open = [], matched = 0, moves = 0, score = 0, best = 0, lock = false, startAt = 0;
+
+  if (SDK) {
+    SDK.cloud.get('best').then((d) => { if (d && d.best) { best = Number(d.best); sync(); } }).catch(() => {});
+  }
+
+  function sync() {
+    document.getElementById('movesEl').textContent = 'الحركات: ' + moves;
+    document.getElementById('scoreEl').textContent = 'النقاط: ' + score;
+    document.getElementById('bestEl').textContent = 'الأعلى: ' + best;
+  }
+
+  function start() {
+    deck = [...SYMS, ...SYMS].sort(() => Math.random() - 0.5);
+    open = []; matched = 0; moves = 0; score = 0; lock = false; startAt = Date.now();
+    document.getElementById('msg').textContent = 'طابق كل زوجين بأقل عدد من الحركات!';
+    document.getElementById('chBtn').style.display = 'none';
+    const grid = document.getElementById('grid');
+    grid.innerHTML = deck.map((_, i) => '<button class="tile" data-i="' + i + '">❓</button>').join('');
+    sync();
+    if (SDK) SDK.game.gameplayStart();
+  }
+
+  document.getElementById('grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tile');
+    if (!btn || lock || btn.classList.contains('open') || btn.classList.contains('matched')) return;
+    const i = Number(btn.dataset.i);
+    btn.classList.add('open');
+    btn.textContent = deck[i];
+    open.push({ i, btn });
+    if (SDK) SDK.ui.vibrate(12);
+    if (open.length === 2) {
+      moves++;
+      const [a, b] = open;
+      if (deck[a.i] === deck[b.i]) {
+        a.btn.classList.add('matched'); b.btn.classList.add('matched');
+        matched++; score += 150; open = [];
+        if (matched === SYMS.length) {
+          const secs = Math.max(1, Math.floor((Date.now() - startAt) / 1000));
+          score = Math.max(200, score + Math.max(0, 800 - moves * 20 - secs * 5));
+          document.getElementById('msg').textContent = '🎉 أحسنت! أنهيتها في ' + moves + ' حركة (' + secs + ' ثانية) — النقاط: ' + score;
+          if (score > best) { best = score; if (SDK) SDK.cloud.set({ best }, 'best').catch(() => {}); }
+          if (SDK) { SDK.game.gameplayStop(); SDK.score.submit(score).catch(() => {}); }
+          document.getElementById('chBtn').style.display = 'inline-block';
+        }
+      } else {
+        lock = true;
+        setTimeout(() => {
+          a.btn.classList.remove('open'); b.btn.classList.remove('open');
+          a.btn.textContent = '❓'; b.btn.textContent = '❓';
+          open = []; lock = false;
+        }, 620);
+      }
+      sync();
+    }
+  });
+
+  document.getElementById('restartBtn').onclick = start;
+  document.getElementById('chBtn').onclick = () => SDK && SDK.score.openChallenge(score);
+  start();
+})();
+</script>
+</body>
+</html>

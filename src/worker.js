@@ -1,4 +1,6 @@
-/* El-Kafi Games Platform Worker v5 — 45 Zero-Cost Features + PWA + SEO + Reports + Telemetry + Streaks + Redesigned Ops */
+/* El-Kafi Games Platform Worker v6 — Hardened Security, Real Cloud Saves, Anti-Cheat Leaderboards,
+ * Achievements, Weekly Challenges, Notifications, Multi-Version Rollback, Analytics & Dynamic SEO/OG.
+ */
 import { renderHomePage } from './pages/home.js';
 import { renderChatPage } from './pages/chat.js';
 import { renderAccountPage } from './pages/account.js';
@@ -10,47 +12,119 @@ import { PLAY_SDK_JS } from './sdk-bundle.js';
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
 const SESSION_TTL_SEC = 60 * 60 * 24 * 14;
-const COMPRESSIBLE_EXT = new Set(['html', 'js', 'mjs', 'css', 'json', 'svg', 'txt']);
+const COMPRESSIBLE_EXT = new Set(['html', 'htm', 'js', 'mjs', 'css', 'json', 'svg', 'txt', 'xml', 'csv']);
+const ALLOWED_AD_PLACEMENTS = new Set(['all', 'interstitial', 'rewarded', 'banner_home', 'banner_play']);
 
 const MIME = {
   html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
   js: 'application/javascript; charset=utf-8',
   mjs: 'application/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8',
   json: 'application/json; charset=utf-8',
   wasm: 'application/wasm',
+  pck: 'application/octet-stream',
+  data: 'application/octet-stream',
+  bin: 'application/octet-stream',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+  gif: 'image/gif',
   svg: 'image/svg+xml',
+  ico: 'image/x-icon',
   mp3: 'audio/mpeg',
   ogg: 'audio/ogg',
   wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  atlas: 'text/plain; charset=utf-8',
+  xml: 'application/xml; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
   zip: 'application/zip',
-  txt: 'text/plain; charset=utf-8'
+  csv: 'text/csv; charset=utf-8',
+  map: 'application/json; charset=utf-8',
+  glsl: 'text/plain; charset=utf-8',
+  obj: 'text/plain; charset=utf-8',
+  gltf: 'model/gltf+json',
+  glb: 'model/gltf-binary'
 };
 
-let v5SchemaReady = false;
-async function ensureV5Schema(env) {
-  if (v5SchemaReady) return;
-  try {
-    await env.DB.batch([
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_reports (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, user_id TEXT, reason TEXT NOT NULL, details TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'open', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_errors (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, message TEXT NOT NULL, source TEXT DEFAULT '', line INTEGER DEFAULT 0, user_agent TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_streaks (user_id TEXT PRIMARY KEY, current_streak INTEGER NOT NULL DEFAULT 0, longest_streak INTEGER NOT NULL DEFAULT 0, last_play_day TEXT DEFAULT '', total_sessions INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS custom_ads (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', image_url TEXT DEFAULT '', cta_text TEXT DEFAULT 'زيارة الرابط', cta_url TEXT DEFAULT '', ad_type TEXT NOT NULL DEFAULT 'image', placement TEXT NOT NULL DEFAULT 'interstitial', html_code TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`)
-    ]);
-    v5SchemaReady = true;
-  } catch (_) {}
-}
+export const ACHIEVEMENTS_CATALOG = [
+  { code: 'first_play', title: 'أول خطوة', desc: 'العب أول جلسة على المنصة', icon: '🎮', xp: 15 },
+  { code: 'explorer_5', title: 'مستكشف الألعاب', desc: 'جرّب 5 ألعاب مختلفة', icon: '🧭', xp: 40 },
+  { code: 'collector_3', title: 'ذوّاق الألعاب', desc: 'أضف 3 ألعاب إلى المفضلة', icon: '❤️', xp: 25 },
+  { code: 'critic_1', title: 'ناقد الألعاب', desc: 'قيّم لعبة واحدة على الأقل', icon: '⭐', xp: 20 },
+  { code: 'social_5', title: 'صديق المجتمع', desc: 'أرسل 5 رسائل في الدردشة', icon: '💬', xp: 25 },
+  { code: 'record_breaker', title: 'محطم الأرقام', desc: 'سجّل نتيجة في لوحة الصدارة', icon: '🏆', xp: 35 },
+  { code: 'top_3', title: 'من النخبة', desc: 'احتل أحد المراكز الـ 3 الأولى', icon: '👑', xp: 60 },
+  { code: 'streak_3', title: 'مثابر', desc: 'العب 3 أيام متتالية', icon: '🔥', xp: 35 },
+  { code: 'streak_7', title: 'أسطورة الأسبوع', desc: 'العب 7 أيام متتالية', icon: '⚡', xp: 90 },
+  { code: 'xp_250', title: 'لاعب محترف', desc: 'اجمع 250 نقطة خبرة (XP)', icon: '💎', xp: 50 },
+  { code: 'cloud_gamer', title: 'حفظ سحابي', desc: 'احفظ تقدمك سحابياً لأول مرة', icon: '☁️', xp: 20 },
+  { code: 'creator', title: 'صانع ألعاب', desc: 'كن مطوراً معتمداً على المنصة', icon: '🛠️', xp: 75 }
+];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+const todayStr = () => new Date().toISOString().slice(0, 10);
 const uid = () => crypto.randomUUID();
 const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const fromHex = (hex) => new Uint8Array(hex.match(/.{1,2}/g).map((x) => parseInt(x, 16)));
 const sha256Hex = async (str) => toHex(await crypto.subtle.digest('SHA-256', encoder.encode(str)));
+
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+const safeUrl = (raw) => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.toString() : '';
+  } catch {
+    return '';
+  }
+};
+
+function sanitizeRelativePath(rawName) {
+  const normalized = String(rawName || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const parts = normalized.split('/').filter((seg) => seg && seg !== '.' && seg !== '..');
+  if (!parts.length) return '';
+  const cleaned = parts.map((seg) => seg.replace(/[^a-zA-Z0-9._-]/g, '_')).filter(Boolean);
+  return cleaned.join('/').slice(0, 180);
+}
+
+let v6SchemaReady = false;
+async function ensureV6Schema(env) {
+  if (v6SchemaReady) return;
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_reports (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, user_id TEXT, reason TEXT NOT NULL, details TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'open', admin_note TEXT DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_streaks (user_id TEXT PRIMARY KEY, current_streak INTEGER NOT NULL DEFAULT 0, longest_streak INTEGER NOT NULL DEFAULT 0, last_play_day TEXT DEFAULT '', total_sessions INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_helpful_votes (voter_id TEXT NOT NULL, game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (voter_id, game_id, rating_user_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS custom_ads (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', image_url TEXT DEFAULT '', cta_text TEXT DEFAULT 'زيارة الرابط', cta_url TEXT DEFAULT '', ad_type TEXT NOT NULL DEFAULT 'image', placement TEXT NOT NULL DEFAULT 'banner_home', html_code TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS cloud_save_slots (user_id TEXT NOT NULL, game_id TEXT NOT NULL, slot TEXT NOT NULL DEFAULT 'default', save_json TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, game_id, slot))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_error_logs (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, version_id TEXT DEFAULT '', message TEXT NOT NULL, source TEXT DEFAULT '', line INTEGER DEFAULT 0, col INTEGER DEFAULT 0, stack_trace TEXT DEFAULT '', user_agent TEXT DEFAULT '', occurrences INTEGER NOT NULL DEFAULT 1, resolved INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_achievements (user_id TEXT NOT NULL, code TEXT NOT NULL, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, code))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS weekly_challenges (id TEXT PRIMARY KEY, game_id TEXT, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', challenge_type TEXT NOT NULL DEFAULT 'play_sessions', target_value INTEGER NOT NULL DEFAULT 3, xp_reward INTEGER NOT NULL DEFAULT 50, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_challenge_claims (user_id TEXT NOT NULL, challenge_id TEXT NOT NULL, claimed_at INTEGER NOT NULL, PRIMARY KEY (user_id, challenge_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', title TEXT NOT NULL, body TEXT DEFAULT '', link TEXT DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS daily_stats (day TEXT NOT NULL, game_id TEXT NOT NULL DEFAULT '__all__', plays INTEGER NOT NULL DEFAULT 0, unique_players INTEGER NOT NULL DEFAULT 0, scores_submitted INTEGER NOT NULL DEFAULT 0, ad_impressions INTEGER NOT NULL DEFAULT 0, revenue_usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, game_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_play_days (user_id TEXT NOT NULL, day TEXT NOT NULL, sessions INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (user_id, day))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_best_scores (game_id TEXT NOT NULL, user_id TEXT NOT NULL, score INTEGER NOT NULL, session_id TEXT DEFAULT '', verified INTEGER NOT NULL DEFAULT 1, plays_at_record INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (game_id, user_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, reset_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS file_compression_stats (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, version_id TEXT NOT NULL, file_name TEXT NOT NULL, raw_bytes INTEGER NOT NULL, stored_bytes INTEGER NOT NULL, encoding TEXT NOT NULL DEFAULT 'none', created_at INTEGER NOT NULL)`)
+    ]);
+    v6SchemaReady = true;
+  } catch (_) {}
+}
 
 async function gzipBuffer(buf) {
   if (typeof CompressionStream === 'undefined') return { data: buf, encoding: 'none' };
@@ -79,13 +153,22 @@ function parseCookies(req) {
   const out = {};
   (req.headers.get('Cookie') || '').split(';').forEach((p) => {
     const idx = p.indexOf('=');
-    if (idx > 0) out[p.slice(0, idx).trim()] = decodeURIComponent(p.slice(idx + 1).trim());
+    if (idx > 0) {
+      try {
+        out[p.slice(0, idx).trim()] = decodeURIComponent(p.slice(idx + 1).trim());
+      } catch {
+        out[p.slice(0, idx).trim()] = p.slice(idx + 1).trim();
+      }
+    }
   });
   return out;
 }
 
 const json = (data, status = 200, extra = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }
+  });
 const err = (code, message, status = 400) => json({ error: { code, message } }, status);
 const html = (content, status = 200) => new Response(content, {
   status,
@@ -101,12 +184,62 @@ const html = (content, status = 200) => new Response(content, {
 async function readJson(req) { try { return await req.json(); } catch { return null; } }
 const isAdminEmail = (email, env) => Boolean(email && env.ADMIN_EMAIL && email.trim().toLowerCase() === String(env.ADMIN_EMAIL).trim().toLowerCase());
 
+function checkCsrf(req, url, env) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return true;
+  const origin = req.headers.get('Origin');
+  if (!origin) return true; // Same-origin fetch or non-browser client without Origin
+  const allowed = new Set([url.origin]);
+  if (env.PORTAL_ORIGIN) { try { allowed.add(new URL(env.PORTAL_ORIGIN).origin); } catch {} }
+  if (env.PLAY_ORIGIN) { try { allowed.add(new URL(env.PLAY_ORIGIN).origin); } catch {} }
+  try {
+    return allowed.has(new URL(origin).origin);
+  } catch {
+    return false;
+  }
+}
+
+async function rateLimit(env, key, maxRequests, windowSec) {
+  const ts = nowSec();
+  try {
+    const row = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE bucket = ?').bind(key).first();
+    if (!row || row.reset_at <= ts) {
+      await env.DB.prepare('INSERT OR REPLACE INTO rate_limits (bucket, count, reset_at) VALUES (?, 1, ?)').bind(key, ts + windowSec).run();
+      return { ok: true, remaining: maxRequests - 1 };
+    }
+    if (row.count >= maxRequests) return { ok: false, retryAfter: Math.max(1, row.reset_at - ts) };
+    await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket = ?').bind(key).run();
+    return { ok: true, remaining: Math.max(0, maxRequests - row.count - 1) };
+  } catch {
+    return { ok: true, remaining: maxRequests };
+  }
+}
+
+function getClientIp(req) {
+  return (req.headers.get('CF-Connecting-IP') || req.headers.get('X-Forwarded-For') || 'anon').split(',')[0].trim().slice(0, 64);
+}
+
+function formatUser(u, env) {
+  if (!u) return null;
+  const xp = Number(u.xp || 0);
+  const name = u.display_name || u.displayName || 'لاعب';
+  return {
+    id: u.id,
+    email: u.email,
+    displayName: name,
+    display_name: name,
+    role: u.role,
+    xp,
+    level: Math.floor(xp / 100) + 1,
+    isAdmin: u.role === 'admin' && isAdminEmail(u.email, env)
+  };
+}
+
 async function getSessionUser(req, env) {
   const raw = parseCookies(req)[SESSION_COOKIE];
   if (!raw) return null;
   const hash = await sha256Hex(raw + (env.SESSION_PEPPER || ''));
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.role, u.xp, u.is_suspended, s.expires_at
+    `SELECT u.id, u.email, u.display_name, u.role, u.xp, u.is_suspended, s.expires_at, s.token_hash
      FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1`
   ).bind(hash).first();
   if (!row || row.expires_at < nowSec() || row.is_suspended) return null;
@@ -118,14 +251,116 @@ async function createSessionCookie(userId, req, env) {
   const hash = await sha256Hex(raw + (env.SESSION_PEPPER || ''));
   await env.DB.prepare(
     `INSERT INTO auth_sessions (token_hash, user_id, expires_at, user_agent, ip_hint, created_at) VALUES (?, ?, ?, ?, ?, ?)`
-  ).bind(hash, userId, nowSec() + SESSION_TTL_SEC, (req.headers.get('User-Agent') || '').slice(0, 180), (req.headers.get('CF-Connecting-IP') || '').slice(0, 64), nowSec()).run();
+  ).bind(
+    hash,
+    userId,
+    nowSec() + SESSION_TTL_SEC,
+    (req.headers.get('User-Agent') || '').slice(0, 180),
+    getClientIp(req),
+    nowSec()
+  ).run();
   return `${SESSION_COOKIE}=${encodeURIComponent(raw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}`;
 }
 
-const CATALOG_CACHE_KEY = 'catalog:live:v1';
+async function getSetting(env, key, fallback = '') {
+  const row = await env.DB.prepare('SELECT value FROM platform_settings WHERE key = ?').bind(key).first().catch(() => null);
+  return row ? row.value : fallback;
+}
+
+async function isMaintenanceOn(env) {
+  const val = String(await getSetting(env, 'maintenance_mode', 'false')).toLowerCase();
+  return val === '1' || val === 'true';
+}
+
+async function logAudit(env, actorId, action, targetType, targetId, details = {}) {
+  await env.DB.prepare(
+    `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).bind(uid(), actorId, action, targetType, targetId, JSON.stringify(details), nowSec()).run().catch(() => {});
+}
+
+async function notifyUser(env, userId, kind, title, body = '', link = '') {
+  if (!userId || !title) return;
+  await env.DB.prepare(
+    `INSERT INTO user_notifications (id, user_id, kind, title, body, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`
+  ).bind(uid(), userId, kind, String(title).slice(0, 120), String(body || '').slice(0, 360), safeUrl(link), nowSec()).run().catch(() => {});
+}
+
+async function bumpDailyStat(env, gameId, fields = {}) {
+  const day = todayStr();
+  const plays = Number(fields.plays || 0);
+  const scores = Number(fields.scores || 0);
+  const ads = Number(fields.ads || 0);
+  const rev = Number(fields.revenue || 0);
+  const targets = ['__all__'];
+  if (gameId && gameId !== '__all__') targets.push(gameId);
+  try {
+    await env.DB.batch(targets.map((gid) =>
+      env.DB.prepare(
+        `INSERT INTO daily_stats (day, game_id, plays, unique_players, scores_submitted, ad_impressions, revenue_usd)
+         VALUES (?, ?, ?, 0, ?, ?, ?)
+         ON CONFLICT(day, game_id) DO UPDATE SET
+           plays = plays + excluded.plays,
+           scores_submitted = scores_submitted + excluded.scores_submitted,
+           ad_impressions = ad_impressions + excluded.ad_impressions,
+           revenue_usd = revenue_usd + excluded.revenue_usd`
+      ).bind(day, gid, plays, scores, ads, rev)
+    ));
+  } catch (_) {}
+}
+
+async function unlockAchievement(env, userId, code) {
+  const meta = ACHIEVEMENTS_CATALOG.find((a) => a.code === code);
+  if (!userId || !meta) return false;
+  try {
+    const exists = await env.DB.prepare('SELECT 1 FROM user_achievements WHERE user_id = ? AND code = ?').bind(userId, code).first();
+    if (exists) return false;
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO user_achievements (user_id, code, unlocked_at) VALUES (?, ?, ?)').bind(userId, code, nowSec()),
+      env.DB.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(meta.xp, userId)
+    ]);
+    await notifyUser(env, userId, 'achievement', `إنجاز جديد: ${meta.icon} ${meta.title}`, `${meta.desc} (+${meta.xp} XP)`, '/account');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function evaluateUserAchievements(env, userId, hints = {}) {
+  if (!userId) return [];
+  const unlocked = [];
+  const tryUnlock = async (code) => { if (await unlockAchievement(env, userId, code)) unlocked.push(code); };
+  try {
+    const [uRow, streakRow, distRow, favRow, rateRow, chatRow, scoreRow, saveRow] = await Promise.all([
+      env.DB.prepare('SELECT role, xp FROM users WHERE id = ?').bind(userId).first().catch(() => null),
+      env.DB.prepare('SELECT current_streak, longest_streak, total_sessions FROM user_streaks WHERE user_id = ?').bind(userId).first().catch(() => null),
+      env.DB.prepare('SELECT COUNT(DISTINCT game_id) AS c FROM play_sessions WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 })),
+      env.DB.prepare('SELECT COUNT(*) AS c FROM game_favorites WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 })),
+      env.DB.prepare('SELECT COUNT(*) AS c FROM game_ratings WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 })),
+      env.DB.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 })),
+      env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 })),
+      env.DB.prepare('SELECT COUNT(*) AS c FROM cloud_save_slots WHERE user_id = ?').bind(userId).first().catch(() => ({ c: 0 }))
+    ]);
+    if (hints.played || (streakRow?.total_sessions || 0) >= 1) await tryUnlock('first_play');
+    if ((distRow?.c || 0) >= 5) await tryUnlock('explorer_5');
+    if ((favRow?.c || 0) >= 3) await tryUnlock('collector_3');
+    if ((rateRow?.c || 0) >= 1) await tryUnlock('critic_1');
+    if ((chatRow?.c || 0) >= 5) await tryUnlock('social_5');
+    if (hints.scored || (scoreRow?.c || 0) >= 1) await tryUnlock('record_breaker');
+    if (hints.rank && hints.rank <= 3) await tryUnlock('top_3');
+    if (Math.max(streakRow?.current_streak || 0, streakRow?.longest_streak || 0) >= 3) await tryUnlock('streak_3');
+    if (Math.max(streakRow?.current_streak || 0, streakRow?.longest_streak || 0) >= 7) await tryUnlock('streak_7');
+    if ((uRow?.xp || 0) >= 250) await tryUnlock('xp_250');
+    if (hints.cloudSaved || (saveRow?.c || 0) >= 1) await tryUnlock('cloud_gamer');
+    if (uRow && (uRow.role === 'dev' || uRow.role === 'admin')) await tryUnlock('creator');
+  } catch (_) {}
+  return unlocked;
+}
+
+const CATALOG_CACHE_KEY = 'catalog:live:v6';
 async function invalidateCatalogCache(env) {
   try { if (env.CACHE) await env.CACHE.delete(CATALOG_CACHE_KEY); } catch (_) {}
 }
+
 async function getCachedLiveCatalog(env) {
   if (env.CACHE) {
     try {
@@ -134,21 +369,37 @@ async function getCachedLiveCatalog(env) {
     } catch (_) {}
   }
   const { results } = await env.DB.prepare(
-    `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.thumbnail_url, g.plays_count, g.created_at,
+    `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at, g.updated_at,
+     u.display_name AS developer_name,
      COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
-     (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating
-     FROM games g WHERE g.status = 'live' ORDER BY g.plays_count DESC LIMIT 100`
+     (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+     (SELECT COUNT(*) FROM game_ratings r WHERE r.game_id = g.id) AS ratings_count
+     FROM games g LEFT JOIN users u ON u.id = g.developer_id WHERE g.status = 'live' ORDER BY g.plays_count DESC LIMIT 120`
   ).all().catch(() => ({ results: [] }));
   const featuredGameId = await getSetting(env, 'featured_game_id', '');
-  const payload = { games: results || [], featuredGameId, cachedAt: nowSec() };
+  const totalRow = await env.DB.prepare(`SELECT COUNT(*) AS users FROM users`).first().catch(() => ({ users: 0 }));
+  const games = results || [];
+  const totalPlays = games.reduce((s, g) => s + Number(g.plays_count || 0), 0);
+  const payload = {
+    games,
+    featuredGameId,
+    stats: { games: games.length, plays: totalPlays, players: totalRow?.users || 0 },
+    cachedAt: nowSec()
+  };
   if (env.CACHE) {
-    try { await env.CACHE.put(CATALOG_CACHE_KEY, JSON.stringify(payload), { expirationTtl: 300 }); } catch (_) {}
+    try { await env.CACHE.put(CATALOG_CACHE_KEY, JSON.stringify(payload), { expirationTtl: 180 }); } catch (_) {}
   }
   return payload;
 }
 
+async function getUserFavoriteSet(env, userId) {
+  if (!userId) return new Set();
+  const { results } = await env.DB.prepare('SELECT game_id FROM game_favorites WHERE user_id = ?').bind(userId).all().catch(() => ({ results: [] }));
+  return new Set((results || []).map((r) => r.game_id));
+}
+
 async function runWorkersAI(env, systemPrompt, userPrompt, maxTokens = 220) {
-  if (!env.AI) return { ok: false, error: 'فعّل ربط [ai] binding = "AI" داخل إعدادات Worker أو wrangler.toml أولاً' };
+  if (!env.AI) return { ok: false, error: 'فعّل ربط [ai] binding = "AI" داخل إعدادات Cloudflare أو wrangler.toml أولاً' };
   try {
     const res = await env.AI.run('@cf/meta/llama-3.2-3b-instruct', {
       messages: [
@@ -160,20 +411,20 @@ async function runWorkersAI(env, systemPrompt, userPrompt, maxTokens = 220) {
     const text = String(res?.response || '').trim();
     if (!text) return { ok: false, error: 'لم يرجع النموذج نصاً، حاول مجدداً' };
     return { ok: true, text };
-  } catch (e) {
-    return { ok: false, error: 'تعذر تشغيل Workers AI حالياً (تحقق من الحصة اليومية 10,000 Neurons)' };
+  } catch {
+    return { ok: false, error: 'تعذر تشغيل Workers AI حالياً (تحقق من الحصة اليومية)' };
   }
 }
 
-async function getSetting(env, key, fallback) {
-  const row = await env.DB.prepare('SELECT value FROM platform_settings WHERE key = ?').bind(key).first();
-  return row ? row.value : fallback;
-}
-
-async function logAudit(env, actorId, action, targetType, targetId, details = {}) {
-  await env.DB.prepare(
-    `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).bind(uid(), actorId, action, targetType, targetId, JSON.stringify(details), nowSec()).run();
+function renderMaintenancePage() {
+  return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>صيانة مؤقتة — الكافي للألعاب</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"/>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#07090e;color:#f4f6f9;font-family:'Cairo',sans-serif;text-align:center;}
+.box{max-width:440px;background:#111520;border:1px solid rgba(212,168,83,.38);border-radius:24px;padding:32px 24px;}
+.icon{font-size:46px;margin-bottom:8px;}h1{color:#d4a853;font-size:24px;margin:0 0 8px;}p{color:#98a2b3;font-size:14px;line-height:1.7;margin:0 0 18px;}
+a{display:inline-block;padding:10px 18px;border-radius:12px;background:#d4a853;color:#161106;text-decoration:none;font-weight:800;font-size:13px;}</style></head>
+<body><div class="box"><div class="icon">🛠️</div><h1>نقوم بتحديث المنصة الآن</h1><p>منصة الكافي للألعاب في وضع صيانة قصير لتحسين السرعة وإضافة مزايا جديدة. سنعود خلال دقائق!</p><a href="/home">تحديث الصفحة</a></div></body></html>`;
 }
 
 async function handlePlayOrigin(url, env) {
@@ -181,26 +432,33 @@ async function handlePlayOrigin(url, env) {
   const match = url.pathname.match(/^\/g\/([^/]+)\/([^/]+)\/(.*)$/);
   if (!match) return new Response('Not found', { status: 404 });
   const [, gameId, versionId, rawFile] = match;
+  let decoded = '';
+  try { decoded = decodeURIComponent(rawFile || ''); } catch { return new Response('Bad path', { status: 400 }); }
   const prefix = `games/${gameId}/${versionId}/`;
-  let resolvedPath = rawFile && !rawFile.includes('..') ? rawFile : 'index.html';
+  let resolvedPath = decoded ? sanitizeRelativePath(decoded) : 'index.html';
+  if (!resolvedPath) resolvedPath = 'index.html';
+
   let obj = await env.GAMES_BUCKET.get(`${prefix}${resolvedPath}`);
-  if (!obj && (resolvedPath === 'index.html' || !resolvedPath)) {
-    const listed = await env.GAMES_BUCKET.list({ prefix, limit: 50 });
-    const htmlObj = (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('.html'));
+  if (!obj && resolvedPath === 'index.html') {
+    const listed = await env.GAMES_BUCKET.list({ prefix, limit: 100 });
+    const htmlObj = (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('/index.html'))
+      || (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('.html'));
     if (htmlObj) {
       resolvedPath = htmlObj.key.slice(prefix.length);
       obj = await env.GAMES_BUCKET.get(htmlObj.key);
     }
   }
   if (!obj) return new Response('Asset not found', { status: 404 });
+
   const ext = (resolvedPath.split('.').pop() || '').toLowerCase();
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Security-Policy': `frame-ancestors ${portalOrigin};`,
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': ext === 'html' ? 'no-cache' : 'public, max-age=86400'
+    'Cache-Control': ext === 'html' || ext === 'htm' ? 'no-cache' : 'public, max-age=86400'
   };
-  // Safely handle gzip-stored R2 files without double-encoding/blank-iframe issues
+
+  // Safe gzip decompression avoids double-encoding / blank iframe bugs
   if (obj.httpMetadata?.contentEncoding === 'gzip' || COMPRESSIBLE_EXT.has(ext)) {
     const raw = new Uint8Array(await obj.arrayBuffer());
     const isGz = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b;
@@ -223,6 +481,44 @@ async function handlePlayOrigin(url, env) {
   return new Response(obj.body, { headers });
 }
 
+async function getChallengeProgress(env, userId, ch) {
+  if (!userId) return 0;
+  try {
+    switch (ch.challenge_type) {
+      case 'play_sessions': {
+        const q = ch.game_id
+          ? env.DB.prepare('SELECT COUNT(*) AS c FROM play_sessions WHERE user_id = ? AND game_id = ? AND started_at >= ?').bind(userId, ch.game_id, ch.starts_at)
+          : env.DB.prepare('SELECT COUNT(*) AS c FROM play_sessions WHERE user_id = ? AND started_at >= ?').bind(userId, ch.starts_at);
+        return (await q.first())?.c || 0;
+      }
+      case 'rate_games':
+        return (await env.DB.prepare('SELECT COUNT(*) AS c FROM game_ratings WHERE user_id = ? AND created_at >= ?').bind(userId, ch.starts_at).first())?.c || 0;
+      case 'submit_scores': {
+        const q = ch.game_id
+          ? env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE user_id = ? AND game_id = ? AND updated_at >= ?').bind(userId, ch.game_id, ch.starts_at)
+          : env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE user_id = ? AND updated_at >= ?').bind(userId, ch.starts_at);
+        return (await q.first())?.c || 0;
+      }
+      case 'favorites':
+        return (await env.DB.prepare('SELECT COUNT(*) AS c FROM game_favorites WHERE user_id = ? AND created_at >= ?').bind(userId, ch.starts_at).first())?.c || 0;
+      case 'chat_messages':
+        return (await env.DB.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ? AND created_at >= ?').bind(userId, ch.starts_at).first())?.c || 0;
+      default:
+        return 0;
+    }
+  } catch {
+    return 0;
+  }
+}
+
+async function computeAvailableEarnings(env, devId) {
+  const total = await env.DB.prepare(`SELECT COALESCE(SUM(dev_share_usd), 0) AS totalUsd, COUNT(*) AS impressions FROM earnings_ledger WHERE developer_id = ?`).bind(devId).first().catch(() => ({ totalUsd: 0, impressions: 0 }));
+  const reserved = await env.DB.prepare(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM payout_requests WHERE developer_id = ? AND status IN ('pending', 'paid')`).bind(devId).first().catch(() => ({ s: 0 }));
+  const totalUsd = Number(total?.totalUsd || 0);
+  const reservedUsd = Number(reserved?.s || 0);
+  return { totalUsd, reservedUsd, availableUsd: Math.max(0, totalUsd - reservedUsd), impressions: Number(total?.impressions || 0) };
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -230,66 +526,79 @@ export default {
     if (url.hostname === playHost) return handlePlayOrigin(url, env);
 
     const path = url.pathname;
-    if (path.startsWith('/api/')) await ensureV5Schema(env);
     const method = req.method;
+    const portalOrigin = env.PORTAL_ORIGIN || url.origin || 'https://games.elkafi.app';
 
-    // Serve uploaded ad images from R2
+    if (path.startsWith('/api/')) {
+      await ensureV6Schema(env);
+      if (!checkCsrf(req, url, env)) return err('csrf_blocked', 'تم رفض الطلب لأسباب أمنية', 403);
+    }
+
+    // MEDIA SERVERS
     const adMediaMatch = path.match(/^\/media\/ads\/([^/]+)$/);
     if (adMediaMatch && method === 'GET') {
-      const obj = await env.GAMES_BUCKET.get(`ads/${adMediaMatch[1]}`);
+      const obj = await env.GAMES_BUCKET.get(`ads/${sanitizeRelativePath(adMediaMatch[1])}`);
       if (!obj) return new Response('Not found', { status: 404 });
       const ext = (adMediaMatch[1].split('.').pop() || 'webp').toLowerCase();
-      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/webp', 'Cache-Control': 'public, max-age=604800' } });
+      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/webp', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' } });
     }
 
-        // Serve uploaded covers
     const mediaMatch = path.match(/^\/media\/covers\/([^/]+)\/([^/]+)$/);
     if (mediaMatch && method === 'GET') {
-      const obj = await env.GAMES_BUCKET.get(`covers/${mediaMatch[1]}/${mediaMatch[2]}`);
+      const obj = await env.GAMES_BUCKET.get(`covers/${sanitizeRelativePath(mediaMatch[1])}/${sanitizeRelativePath(mediaMatch[2])}`);
       if (!obj) return new Response('Not found', { status: 404 });
-      const ext = (mediaMatch[2].split('.').pop() || '').toLowerCase();
-      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=604800' } });
+      const ext = (mediaMatch[2].split('.').pop() || 'webp').toLowerCase();
+      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' } });
     }
 
-    // OFFICIAL PLAY SDK v2.0 (Served directly at /play-sdk.js on both portal & play origins)
+    // OFFICIAL PLAY SDK v3.0
     if (path === '/play-sdk.js' && method === 'GET') {
       return new Response(PLAY_SDK_JS, {
         headers: {
           'Content-Type': 'application/javascript; charset=utf-8',
           'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'public, max-age=3600'
+          'Cache-Control': 'public, max-age=1800'
         }
       });
     }
 
-        // V5 PWA MANIFEST
+    // PWA MANIFEST
     if (path === '/manifest.webmanifest' && method === 'GET') {
       return new Response(JSON.stringify({
         name: 'الكافي للألعاب',
         short_name: 'الكافي',
-        description: 'منصة ألعاب HTML5 سريعة وخفيفة تعمل على الهاتف والكمبيوتر',
-        start_url: '/',
+        description: 'منصة ألعاب HTML5 عربية سريعة وخفيفة تعمل على الهاتف والكمبيوتر',
+        start_url: '/home',
         display: 'standalone',
+        orientation: 'any',
         background_color: '#07090e',
         theme_color: '#d4a853',
         dir: 'rtl',
         lang: 'ar',
+        categories: ['games', 'entertainment'],
         icons: [
           {
-            src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%2307090e'/%3E%3Crect x='14' y='14' width='164' height='164' rx='30' fill='none' stroke='%23d4a853' stroke-width='8'/%3E%3Ctext x='96' y='124' font-size='92' text-anchor='middle' fill='%23d4a853' font-family='sans-serif' font-weight='bold'%3EK%3C/text%3E%3C/svg%3E",
+            src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%2307090e'/%3E%3Crect x='14' y='14' width='164' height='164' rx='32' fill='none' stroke='%23d4a853' stroke-width='8'/%3E%3Cpath d='M62 132V60h66l-36 36 36 36' fill='none' stroke='%23d4a853' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
             sizes: '192x192',
-            type: 'image/svg+xml'
+            type: 'image/svg+xml',
+            purpose: 'any maskable'
+          },
+          {
+            src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2307090e'/%3E%3Crect x='36' y='36' width='440' height='440' rx='84' fill='none' stroke='%23d4a853' stroke-width='18'/%3E%3Cpath d='M166 350V162h176l-96 94 96 94' fill='none' stroke='%23d4a853' stroke-width='34' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any'
           }
         ]
       }), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
 
-    // V5 SERVICE WORKER (Shell + per-game offline cache)
+    // SERVICE WORKER v6
     if (path === '/sw.js' && method === 'GET') {
       const sw = `
-const SHELL = 'ekg-shell-v5';
-const OFFLINE = 'ekg-offline-v1';
-self.addEventListener('install', (e) => { self.skipWaiting(); });
+const SHELL = 'ekg-shell-v6';
+const OFFLINE = 'ekg-offline-v2';
+self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== OFFLINE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -297,7 +606,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const u = new URL(req.url);
-  if (u.pathname.startsWith('/api/')) return;
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/admin')) return;
   e.respondWith(
     fetch(req).then((res) => {
       if (res && res.ok && u.origin === self.location.origin) {
@@ -307,53 +616,62 @@ self.addEventListener('fetch', (e) => {
       return res;
     }).catch(() => caches.match(req).then((m) => m || caches.open(OFFLINE).then((c) => c.match(req))))
   );
-});
-`;
+});`;
       return new Response(sw.trim(), { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
     }
 
-    // V5 SEO: robots.txt & sitemap.xml
+    // SEO
     if (path === '/robots.txt' && method === 'GET') {
-      const origin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
-      return new Response(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`, {
+      return new Response(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: ${portalOrigin}/sitemap.xml\n`, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }
       });
     }
     if (path === '/sitemap.xml' && method === 'GET') {
-      const origin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
-      const { results } = await env.DB.prepare(`SELECT id, updated_at FROM games WHERE status = 'live' ORDER BY updated_at DESC LIMIT 200`).all().catch(() => ({ results: [] }));
-      const urls = [`<url><loc>${origin}/</loc></url>`, `<url><loc>${origin}/account</loc></url>`, `<url><loc>${origin}/dev</loc></url>`];
-      for (const g of results || []) urls.push(`<url><loc>${origin}/play?game=${encodeURIComponent(g.id)}</loc></url>`);
+      const { results } = await env.DB.prepare(`SELECT id, slug, updated_at FROM games WHERE status = 'live' ORDER BY updated_at DESC LIMIT 200`).all().catch(() => ({ results: [] }));
+      const urls = [
+        `<url><loc>${escHtml(portalOrigin)}/</loc></url>`,
+        `<url><loc>${escHtml(portalOrigin)}/chat</loc></url>`,
+        `<url><loc>${escHtml(portalOrigin)}/account</loc></url>`,
+        `<url><loc>${escHtml(portalOrigin)}/dev</loc></url>`
+      ];
+      for (const g of results || []) urls.push(`<url><loc>${escHtml(portalOrigin)}/play?game=${encodeURIComponent(g.id)}</loc></url>`);
       return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, {
         headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }
       });
     }
 
-    // V5 PUBLIC FEATURE FLAGS & SITE META (Announcement + Featured Spotlight + Maintenance)
-    if (path === '/api/features' && method === 'GET') {
-      const keys = ['featured_game_id', 'announcement_text', 'maintenance_mode', 'feature_flags'];
-      const map = {};
-      for (const k of keys) map[k] = await getSetting(env, k, '');
-      let flags = { offline: true, chat: true, challenges: true, virtual_dpad: true };
-      try { if (map.feature_flags) flags = { ...flags, ...JSON.parse(map.feature_flags) }; } catch {}
-      return json({
-        featuredGameId: map.featured_game_id || '',
-        announcement: map.announcement_text || '',
-        maintenance: map.maintenance_mode === '1',
-        flags
-      });
+    // HEALTH
+    if (path === '/api/health') {
+      return json({ ok: true, service: 'elkafi-games-v6', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
     }
 
-        // V5.5: Cloudflare Workers AI Smart Game Recommendation (uses free 10k Neurons/day)
+    // PUBLIC FEATURES & FLAGS
+    if (path === '/api/features' && method === 'GET') {
+      const [featuredGameId, announcement, maint, rawFlags, maxMb, allowReg] = await Promise.all([
+        getSetting(env, 'featured_game_id', ''),
+        getSetting(env, 'announcement_text', ''),
+        isMaintenanceOn(env),
+        getSetting(env, 'feature_flags', ''),
+        getSetting(env, 'max_bundle_mb', '25'),
+        getSetting(env, 'allow_public_registration', 'true')
+      ]);
+      let flags = { offline: true, chat: true, challenges: true, virtual_dpad: true, ai_recommend: true, leaderboard: true, cloud_save: true };
+      try { if (rawFlags) flags = { ...flags, ...JSON.parse(rawFlags) }; } catch {}
+      return json({ featuredGameId, announcement, maintenance: maint, flags, maxBundleMb: Number(maxMb || 25), allowRegistration: allowReg !== 'false' });
+    }
+
+    // WORKERS AI GAME RECOMMENDER
     if (path === '/api/ai/recommend' && method === 'POST') {
+      const rl = await rateLimit(env, `ai_rec:${getClientIp(req)}`, 8, 60);
+      if (!rl.ok) return err('rate_limited', 'حاول مجدداً بعد لحظات', 429);
       const b = await readJson(req);
       const mood = String(b?.mood || '').trim().slice(0, 160);
-      if (!mood) return err('empty', 'اكتب نوع اللعبة التي تريدها', 400);
+      if (!mood) return err('empty', 'اكتب نوع اللعبة أو مزاجك الآن', 400);
       const cat = await getCachedLiveCatalog(env);
-      const summary = (cat.games || []).slice(0, 20).map((g) => `- ${g.title_ar} (${g.category})`).join('\n') || 'لا توجد ألعاب بعد';
+      const summary = (cat.games || []).slice(0, 24).map((g) => `- ${g.title_ar} (${g.category}) [ID:${g.id}]`).join('\n') || 'لا توجد ألعاب بعد';
       const out = await runWorkersAI(
         env,
-        'أنت مساعد ألعاب عربي مختصر لمنصة الكافي للألعاب. رشّح لعبة أو لعبتين فقط من القائمة المتاحة بالعربية في جملتين واضحتين.',
+        'أنت مساعد ألعاب عربي ذكي لمنصة الكافي للألعاب. رشّح لعبة أو لعبتين فقط من القائمة المتاحة بالعربية في جملتين واضحتين وودودتين.',
         `طلب اللاعب: ${mood}\nالألعاب المتاحة:\n${summary}`,
         140
       );
@@ -361,66 +679,76 @@ self.addEventListener('fetch', (e) => {
       return json({ recommendation: out.text });
     }
 
-        // V5.7: Public Custom & AdSense Ad Delivery + Event Tracking (no-store + 'all' placement)
+    // PUBLIC ADS DELIVERY
     if (path === '/api/ads/active' && method === 'GET') {
-      const placement = String(url.searchParams.get('placement') || 'banner_home');
+      const placement = ALLOWED_AD_PLACEMENTS.has(url.searchParams.get('placement')) ? url.searchParams.get('placement') : 'banner_home';
       const adsEnabled = (await getSetting(env, 'ads_enabled', 'true')) !== 'false';
-      if (!adsEnabled) return new Response(JSON.stringify({ ad: null, adsenseClientId: '' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (!adsEnabled) return json({ ad: null, adsenseClientId: '' });
       const adsenseClientId = await getSetting(env, 'adsense_client_id', '');
       const { results } = await env.DB.prepare(
-        `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code FROM custom_ads WHERE is_active = 1 AND (placement = ? OR placement = 'all') ORDER BY created_at DESC LIMIT 15`
+        `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code
+         FROM custom_ads WHERE is_active = 1 AND (placement = ? OR placement = 'all') ORDER BY created_at DESC LIMIT 15`
       ).bind(placement).all().catch(() => ({ results: [] }));
       const list = results || [];
       const pick = list.length ? list[Math.floor(Math.random() * list.length)] : null;
-      return new Response(JSON.stringify({ ad: pick, adsenseClientId }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
-      });
+      return json({ ad: pick, adsenseClientId });
     }
     const adEvM = path.match(/^\/api\/ads\/([^/]+)\/event$/);
     if (adEvM && method === 'POST') {
+      const rl = await rateLimit(env, `adev:${getClientIp(req)}:${adEvM[1]}`, 20, 60);
+      if (!rl.ok) return json({ ok: true, limited: true });
       const b = await readJson(req);
       const col = b?.type === 'click' ? 'clicks' : 'impressions';
       await env.DB.prepare(`UPDATE custom_ads SET ${col} = ${col} + 1 WHERE id = ?`).bind(adEvM[1]).run().catch(() => {});
       return json({ ok: true });
     }
 
-        if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v4', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE) });
-    }
-
-    // AUTH (new users ALWAYS start as 'player' except ADMIN_EMAIL)
+    // AUTH ROUTES
     if (path === '/api/auth/register' && method === 'POST') {
+      const rl = await rateLimit(env, `reg:${getClientIp(req)}`, 6, 300);
+      if (!rl.ok) return err('rate_limited', 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة', 429);
+      const allowReg = (await getSetting(env, 'allow_public_registration', 'true')) !== 'false';
+      if (!allowReg) return err('reg_closed', 'التسجيل مغلق مؤقتاً', 403);
       const b = await readJson(req);
       if (!b?.email || !b?.password || !b?.displayName) return err('invalid_input', 'الاسم والبريد وكلمة المرور مطلوبة', 400);
       const email = String(b.email).trim().toLowerCase();
-      if (!email.includes('@') || String(b.password).length < 8) return err('weak_credentials', 'بريد صالح وكلمة مرور 8 أحرف على الأقل', 400);
-      if (await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first()) return err('email_exists', 'هذا البريد مسجل بالفعل', 409);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || String(b.password).length < 8) {
+        return err('weak_credentials', 'أدخل بريداً صالحاً وكلمة مرور من 8 أحرف على الأقل', 400);
+      }
+      if (await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first()) {
+        return err('email_exists', 'هذا البريد مسجل بالفعل', 409);
+      }
       const userId = uid();
+      const displayName = String(b.displayName).trim().slice(0, 60);
       const role = isAdminEmail(email, env) ? 'admin' : 'player';
       const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
       const pwHash = await hashPassword(String(b.password), salt);
       const ts = nowSec();
       await env.DB.batch([
-        env.DB.prepare('INSERT INTO users (id, email, display_name, role, created_at) VALUES (?, ?, ?, ?, ?)').bind(userId, email, String(b.displayName).trim().slice(0, 60), role, ts),
+        env.DB.prepare('INSERT INTO users (id, email, display_name, role, created_at) VALUES (?, ?, ?, ?, ?)').bind(userId, email, displayName, role, ts),
         env.DB.prepare('INSERT INTO auth_credentials (user_id, password_hash, salt, iterations, updated_at) VALUES (?, ?, ?, 100000, ?)').bind(userId, pwHash, salt, ts)
       ]);
+      await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'ابدأ اللعب لجمع نقاط XP وفتح الإنجازات والتحديات الأسبوعية.', '/home');
       const cookie = await createSessionCookie(userId, req, env);
-      return json({ user: { id: userId, email, displayName: String(b.displayName).trim(), role, isAdmin: role === 'admin' && isAdminEmail(email, env) } }, 201, { 'Set-Cookie': cookie });
+      return json({ user: formatUser({ id: userId, email, display_name: displayName, role, xp: 0 }, env) }, 201, { 'Set-Cookie': cookie });
     }
 
     if (path === '/api/auth/login' && method === 'POST') {
+      const rl = await rateLimit(env, `login:${getClientIp(req)}`, 12, 300);
+      if (!rl.ok) return err('rate_limited', 'محاولات دخول كثيرة، انتظر 5 دقائق', 429);
       const b = await readJson(req);
       if (!b?.email || !b?.password) return err('invalid_input', 'أدخل البريد وكلمة المرور', 400);
       const email = String(b.email).trim().toLowerCase();
       const u = await env.DB.prepare(
-        `SELECT u.id, u.email, u.display_name, u.role, u.is_suspended, c.password_hash, c.salt, c.iterations
+        `SELECT u.id, u.email, u.display_name, u.role, u.xp, u.is_suspended, c.password_hash, c.salt, c.iterations
          FROM users u JOIN auth_credentials c ON c.user_id = u.id WHERE u.email = ? LIMIT 1`
       ).bind(email).first();
       if (!u || u.is_suspended) return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
-      if (!constantTimeEqual(await hashPassword(String(b.password), u.salt, u.iterations), u.password_hash)) return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
+      if (!constantTimeEqual(await hashPassword(String(b.password), u.salt, u.iterations), u.password_hash)) {
+        return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
+      }
       const cookie = await createSessionCookie(u.id, req, env);
-      return json({ user: { id: u.id, email: u.email, displayName: u.display_name, role: u.role, isAdmin: u.role === 'admin' && isAdminEmail(u.email, env) } }, 200, { 'Set-Cookie': cookie });
+      return json({ user: formatUser(u, env) }, 200, { 'Set-Cookie': cookie });
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
@@ -432,38 +760,186 @@ self.addEventListener('fetch', (e) => {
     if (path === '/api/auth/me' && method === 'GET') {
       const u = await getSessionUser(req, env);
       if (!u) return json({ user: null });
-      return json({ user: { id: u.id, email: u.email, displayName: u.display_name, role: u.role, xp: u.xp, isAdmin: u.role === 'admin' && isAdminEmail(u.email, env) } });
+      const unread = await env.DB.prepare('SELECT COUNT(*) AS c FROM user_notifications WHERE user_id = ? AND is_read = 0').bind(u.id).first().catch(() => ({ c: 0 }));
+      return json({ user: { ...formatUser(u, env), unreadNotifications: unread?.c || 0 } });
     }
 
-    // DEVELOPER REQUEST (Players request access; Admin approves)
+    // ACCOUNT, PROFILE, PASSWORD, ACHIEVEMENTS, SAVES, NOTIFICATIONS, DEV REQUEST
+    if (path === '/api/account/profile' && method === 'PUT') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const b = await readJson(req);
+      const name = String(b?.displayName || '').trim().slice(0, 60);
+      if (name.length < 2) return err('invalid_input', 'الاسم يجب أن يكون حرفين على الأقل', 400);
+      await env.DB.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(name, u.id).run();
+      return json({ ok: true, displayName: name, display_name: name });
+    }
+
+    if (path === '/api/account/password' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const b = await readJson(req);
+      if (!b?.currentPassword || !b?.newPassword || String(b.newPassword).length < 8) {
+        return err('invalid_input', 'أدخل كلمة المرور الحالية وكلمة جديدة (8 أحرف على الأقل)', 400);
+      }
+      const cred = await env.DB.prepare('SELECT password_hash, salt, iterations FROM auth_credentials WHERE user_id = ?').bind(u.id).first();
+      if (!cred || !constantTimeEqual(await hashPassword(String(b.currentPassword), cred.salt, cred.iterations), cred.password_hash)) {
+        return err('wrong_password', 'كلمة المرور الحالية غير صحيحة', 401);
+      }
+      const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+      const nextHash = await hashPassword(String(b.newPassword), salt);
+      await env.DB.batch([
+        env.DB.prepare('UPDATE auth_credentials SET password_hash = ?, salt = ?, iterations = 100000, updated_at = ? WHERE user_id = ?').bind(nextHash, salt, nowSec(), u.id),
+        env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?').bind(u.id, u.token_hash)
+      ]);
+      return json({ ok: true });
+    }
+
+    if (path === '/api/account/stats' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const [streak, favs, ratings, sessions, unlockedRows, devReq, saves, daysRows] = await Promise.all([
+        env.DB.prepare('SELECT current_streak, longest_streak, total_sessions, last_play_day FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM game_favorites WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM game_ratings WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM play_sessions WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT code, unlocked_at FROM user_achievements WHERE user_id = ?').bind(u.id).all().catch(() => ({ results: [] })),
+        env.DB.prepare('SELECT studio_name, status, admin_note, created_at, reviewed_at FROM developer_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(u.id).first().catch(() => null),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM cloud_save_slots WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
+        env.DB.prepare('SELECT day, sessions FROM user_play_days WHERE user_id = ? ORDER BY day DESC LIMIT 14').bind(u.id).all().catch(() => ({ results: [] }))
+      ]);
+      const unlockedMap = new Map((unlockedRows.results || []).map((r) => [r.code, r.unlocked_at]));
+      return json({
+        streak: streak?.current_streak || 0,
+        current_streak: streak?.current_streak || 0,
+        longestStreak: streak?.longest_streak || 0,
+        totalSessions: streak?.total_sessions || sessions?.c || 0,
+        favoritesCount: favs?.c || 0,
+        ratingsCount: ratings?.c || 0,
+        cloudSavesCount: saves?.c || 0,
+        activityDays: (daysRows.results || []).reverse(),
+        developerRequest: devReq || null,
+        achievements: ACHIEVEMENTS_CATALOG.map((a) => ({
+          ...a,
+          unlocked: unlockedMap.has(a.code),
+          unlockedAt: unlockedMap.get(a.code) || null
+        }))
+      });
+    }
+
+    if (path === '/api/account/saves' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const { results } = await env.DB.prepare(
+        `SELECT s.game_id, s.slot, s.size_bytes, s.updated_at, g.title_ar
+         FROM cloud_save_slots s LEFT JOIN games g ON g.id = s.game_id
+         WHERE s.user_id = ? ORDER BY s.updated_at DESC LIMIT 50`
+      ).bind(u.id).all().catch(() => ({ results: [] }));
+      return json({ saves: results || [] });
+    }
+
     if (path === '/api/account/developer-request' && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
       const b = await readJson(req);
       if (!b?.studioName || !b?.reason) return err('invalid_input', 'أدخل اسم الاستوديو وسبب الطلب', 400);
+      const pending = await env.DB.prepare(`SELECT id FROM developer_requests WHERE user_id = ? AND status = 'pending'`).bind(u.id).first().catch(() => null);
+      if (pending) return err('already_pending', 'لديك طلب قيد المراجعة بالفعل', 409);
       await env.DB.prepare(
         `INSERT INTO developer_requests (id, user_id, studio_name, portfolio_url, reason, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)`
-      ).bind(uid(), u.id, String(b.studioName).slice(0, 80), String(b.portfolioUrl || '').slice(0, 200), String(b.reason).slice(0, 500), nowSec()).run();
+      ).bind(uid(), u.id, String(b.studioName).slice(0, 80), safeUrl(b.portfolioUrl), String(b.reason).slice(0, 500), nowSec()).run();
       return json({ ok: true });
+    }
+
+    if (path === '/api/notifications' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return json({ notifications: [], unread: 0 });
+      const { results } = await env.DB.prepare(
+        `SELECT id, kind, title, body, link, is_read, created_at FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`
+      ).bind(u.id).all().catch(() => ({ results: [] }));
+      const list = results || [];
+      return json({ notifications: list, unread: list.filter((n) => !n.is_read).length });
+    }
+    if (path === '/api/notifications/read' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const b = await readJson(req);
+      if (b?.id) await env.DB.prepare('UPDATE user_notifications SET is_read = 1 WHERE id = ? AND user_id = ?').bind(String(b.id), u.id).run();
+      else await env.DB.prepare('UPDATE user_notifications SET is_read = 1 WHERE user_id = ?').bind(u.id).run();
+      return json({ ok: true });
+    }
+
+    // WEEKLY CHALLENGES
+    if (path === '/api/challenges' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      const ts = nowSec();
+      const { results } = await env.DB.prepare(
+        `SELECT c.*, g.title_ar AS game_title FROM weekly_challenges c LEFT JOIN games g ON g.id = c.game_id
+         WHERE c.is_active = 1 AND c.ends_at >= ? ORDER BY c.created_at DESC LIMIT 20`
+      ).bind(ts).all().catch(() => ({ results: [] }));
+      let claimedSet = new Set();
+      if (u) {
+        const cl = await env.DB.prepare('SELECT challenge_id FROM user_challenge_claims WHERE user_id = ?').bind(u.id).all().catch(() => ({ results: [] }));
+        claimedSet = new Set((cl.results || []).map((r) => r.challenge_id));
+      }
+      const list = await Promise.all((results || []).map(async (ch) => {
+        const progress = u ? await getChallengeProgress(env, u.id, ch) : 0;
+        const target = Math.max(1, Number(ch.target_value || 1));
+        return {
+          ...ch,
+          progress: Math.min(target, progress),
+          completed: progress >= target,
+          claimed: claimedSet.has(ch.id)
+        };
+      }));
+      return json({ challenges: list });
+    }
+    const chClaimM = path.match(/^\/api\/challenges\/([^/]+)\/claim$/);
+    if (chClaimM && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول لاستلام المكافأة', 401);
+      const ch = await env.DB.prepare('SELECT * FROM weekly_challenges WHERE id = ? AND is_active = 1').bind(chClaimM[1]).first();
+      if (!ch) return err('not_found', 'التحدي غير متاح', 404);
+      const already = await env.DB.prepare('SELECT 1 FROM user_challenge_claims WHERE user_id = ? AND challenge_id = ?').bind(u.id, ch.id).first();
+      if (already) return err('already_claimed', 'تم استلام المكافأة مسبقاً', 409);
+      const progress = await getChallengeProgress(env, u.id, ch);
+      if (progress < Number(ch.target_value || 1)) return err('not_completed', 'أكمل التحدي أولاً لاستلام المكافأة', 400);
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO user_challenge_claims (user_id, challenge_id, claimed_at) VALUES (?, ?, ?)').bind(u.id, ch.id, nowSec()),
+        env.DB.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(Number(ch.xp_reward || 30), u.id)
+      ]);
+      await evaluateUserAchievements(env, u.id);
+      return json({ ok: true, xpReward: Number(ch.xp_reward || 30) });
+    }
+
+    // GLOBAL LEADERBOARD
+    if (path === '/api/leaderboard/global' && method === 'GET') {
+      const { results } = await env.DB.prepare(
+        `SELECT u.id, u.display_name, u.xp, u.role, COALESCE(s.current_streak, 0) AS streak,
+         (SELECT COUNT(*) FROM user_achievements a WHERE a.user_id = u.id) AS badges_count
+         FROM users u LEFT JOIN user_streaks s ON s.user_id = u.id
+         WHERE u.is_suspended = 0 ORDER BY u.xp DESC LIMIT 20`
+      ).all().catch(() => ({ results: [] }));
+      return json({ players: results || [] });
     }
 
     // CHAT API
     if (path === '/api/chat/messages' && method === 'GET') {
-      const room = url.searchParams.get('room') || 'global';
+      const room = String(url.searchParams.get('room') || 'global').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 48) || 'global';
       const { results } = await env.DB.prepare(
-        `SELECT m.id, m.user_id, m.message, m.created_at, u.display_name, u.role
-         FROM chat_messages m JOIN users u ON u.id = m.user_id WHERE m.room = ? ORDER BY m.created_at DESC LIMIT 60`
-      ).bind(room).all();
-      return json({ messages: results.reverse() });
+        `SELECT m.id, m.user_id, m.message, m.created_at, u.display_name, u.role, u.xp
+         FROM chat_messages m JOIN users u ON u.id = m.user_id
+         WHERE m.room = ? ORDER BY m.created_at DESC LIMIT 60`
+      ).bind(room).all().catch(() => ({ results: [] }));
+      return json({ messages: (results || []).reverse() });
     }
-
     if (path === '/api/chat/messages' && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول للمشاركة في الدردشة', 401);
       const b = await readJson(req);
       const msg = String(b?.message || '').trim().slice(0, 400);
       if (!msg) return err('empty', 'الرسالة فارغة', 400);
-      if (/(https?:\/\/[^\s]+){3,}|(.)\2{10,}/i.test(msg)) return err('spam', 'تم رفض الرسالة بسبب نمط مزعج', 400);
+      if (/(https?:\/\/[^\s]+){3,}|(.)\2{12,}/i.test(msg)) return err('spam', 'تم رفض الرسالة بسبب نمط مزعج', 400);
       const last = await env.DB.prepare('SELECT created_at FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(u.id).first();
       if (last && (nowSec() - last.created_at) < 3) return err('cooldown', 'انتظر 3 ثوانٍ قبل إرسال رسالة أخرى', 429);
       const room = String(b?.room || 'global').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 48) || 'global';
@@ -471,19 +947,25 @@ self.addEventListener('fetch', (e) => {
         env.DB.prepare(`INSERT INTO chat_messages (id, room, user_id, message, created_at) VALUES (?, ?, ?, ?, ?)`).bind(uid(), room, u.id, msg, nowSec()),
         env.DB.prepare('UPDATE users SET xp = xp + 2 WHERE id = ?').bind(u.id)
       ]);
+      await evaluateUserAchievements(env, u.id);
       return json({ ok: true });
     }
 
-    // GAMES API (Favorites, Recent, Sorting, Ratings)
+    // GAMES CATALOG & DETAIL
     if (path === '/api/games/recent' && method === 'GET') {
       const u = await getSessionUser(req, env);
       if (!u) return json({ games: [] });
       const { results } = await env.DB.prepare(
-        `SELECT DISTINCT g.id, g.title_ar, g.category, g.thumbnail_url, g.plays_count
+        `SELECT g.id, g.slug, g.title_ar, g.category, g.thumbnail_url, g.plays_count,
+         COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
+         (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+         MAX(s.started_at) AS last_played
          FROM play_sessions s JOIN games g ON g.id = s.game_id
-         WHERE s.user_id = ? AND g.status = 'live' ORDER BY s.started_at DESC LIMIT 6`
-      ).bind(u.id).all();
-      return json({ games: results });
+         WHERE s.user_id = ? AND g.status = 'live'
+         GROUP BY g.id ORDER BY last_played DESC LIMIT 6`
+      ).bind(u.id).all().catch(() => ({ results: [] }));
+      const favSet = await getUserFavoriteSet(env, u.id);
+      return json({ games: (results || []).map((g) => ({ ...g, is_fav: favSet.has(g.id) ? 1 : 0 })) });
     }
 
     if (path === '/api/games' && method === 'GET') {
@@ -491,27 +973,59 @@ self.addEventListener('fetch', (e) => {
       const cat = url.searchParams.get('category');
       const q = (url.searchParams.get('q') || '').trim();
       const sort = url.searchParams.get('sort') || 'popular';
-      if (!u && (!cat || cat === 'all') && !q && sort === 'popular') {
+      if ((!cat || cat === 'all') && !q && sort === 'popular') {
         const cached = await getCachedLiveCatalog(env);
+        if (u) {
+          const favSet = await getUserFavoriteSet(env, u.id);
+          return json({
+            ...cached,
+            games: cached.games.map((g) => ({ ...g, is_fav: favSet.has(g.id) ? 1 : 0 }))
+          }, 200, { 'X-Cache': 'KV-EDGE+FAV' });
+        }
         return json(cached, 200, { 'X-Cache': 'KV-EDGE' });
       }
       const binds = [];
-      let sql = `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.thumbnail_url, g.plays_count,
+      let sql = `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at,
+                 u.display_name AS developer_name,
                  COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
                  (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+                 (SELECT COUNT(*) FROM game_ratings r WHERE r.game_id = g.id) AS ratings_count,
                  ${u ? `(SELECT COUNT(*) FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = ?)` : '0'} AS is_fav
-                 FROM games g WHERE g.status = 'live'`;
+                 FROM games g LEFT JOIN users u ON u.id = g.developer_id WHERE g.status = 'live'`;
       if (u) binds.push(u.id);
       if (cat && cat !== 'all') { sql += ' AND g.category = ?'; binds.push(cat); }
       if (q) { sql += ' AND (g.title_ar LIKE ? OR g.title_en LIKE ? OR g.description_ar LIKE ?)'; binds.push(`%${q}%`, `%${q}%`, `%${q}%`); }
       if (sort === 'favorites' && u) { sql += ` AND EXISTS (SELECT 1 FROM game_favorites f WHERE f.game_id = g.id AND f.user_id = ?)`; binds.push(u.id); }
-      sql += sort === 'newest' ? ' ORDER BY g.created_at DESC' : (sort === 'rated' ? ' ORDER BY avg_rating DESC, g.plays_count DESC' : ' ORDER BY g.plays_count DESC');
-      sql += ' LIMIT 60';
-      const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      sql += sort === 'newest'
+        ? ' ORDER BY g.created_at DESC'
+        : (sort === 'rated' ? ' ORDER BY avg_rating DESC, g.plays_count DESC' : ' ORDER BY g.plays_count DESC');
+      sql += ' LIMIT 80';
+      const { results } = await env.DB.prepare(sql).bind(...binds).all().catch(() => ({ results: [] }));
       const featuredGameId = await getSetting(env, 'featured_game_id', '');
-      return json({ games: results, featuredGameId });
+      return json({ games: results || [], featuredGameId });
     }
 
+    const gameDetailM = path.match(/^\/api\/games\/([^/]+)$/);
+    if (gameDetailM && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      const idOrSlug = gameDetailM[1];
+      const g = await env.DB.prepare(
+        `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.description_en, g.category, g.orientation,
+         g.thumbnail_url, g.plays_count, g.created_at, g.updated_at, g.active_version_id, g.status,
+         u.display_name AS developer_name,
+         COALESCE((SELECT v.version_tag FROM game_versions v WHERE v.id = g.active_version_id), '1.0.0') AS version_tag,
+         COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
+         (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+         (SELECT COUNT(*) FROM game_ratings r WHERE r.game_id = g.id) AS ratings_count
+         FROM games g LEFT JOIN users u ON u.id = g.developer_id
+         WHERE (g.id = ? OR g.slug = ?) AND g.status = 'live' LIMIT 1`
+      ).bind(idOrSlug, idOrSlug).first();
+      if (!g) return err('not_found', 'اللعبة غير موجودة أو غير منشورة', 404);
+      const fav = u ? await env.DB.prepare('SELECT 1 FROM game_favorites WHERE user_id = ? AND game_id = ?').bind(u.id, g.id).first() : null;
+      return json({ game: { ...g, is_fav: fav ? 1 : 0 } });
+    }
+
+    // FAVORITES
     const favM = path.match(/^\/api\/games\/([^/]+)\/favorite$/);
     if (favM && method === 'POST') {
       const u = await getSessionUser(req, env);
@@ -522,41 +1036,34 @@ self.addEventListener('fetch', (e) => {
         return json({ favorited: false });
       }
       await env.DB.prepare('INSERT INTO game_favorites (user_id, game_id, created_at) VALUES (?, ?, ?)').bind(u.id, favM[1], nowSec()).run();
+      await evaluateUserAchievements(env, u.id);
       return json({ favorited: true });
     }
 
+    // RATINGS + HELPFUL
     const rateM = path.match(/^\/api\/games\/([^/]+)\/ratings$/);
     if (rateM && method === 'GET') {
-      let results = [];
-      try {
-        const r = await env.DB.prepare(
-          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
-           (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
-           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 30`
-        ).bind(rateM[1]).all();
-        results = r.results || [];
-      } catch (_) {
-        const r = await env.DB.prepare(
-          `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name, 0 AS helpful_count
-           FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY r.created_at DESC LIMIT 30`
-        ).bind(rateM[1]).all().catch(() => ({ results: [] }));
-        results = r.results || [];
-      }
-      return json({ ratings: results });
+      const { results } = await env.DB.prepare(
+        `SELECT r.user_id, r.stars, r.comment, r.created_at, u.display_name,
+         (SELECT COUNT(*) FROM rating_helpful_votes hv WHERE hv.game_id = r.game_id AND hv.rating_user_id = r.user_id) AS helpful_count
+         FROM game_ratings r JOIN users u ON u.id = r.user_id WHERE r.game_id = ? ORDER BY helpful_count DESC, r.created_at DESC LIMIT 40`
+      ).bind(rateM[1]).all().catch(() => ({ results: [] }));
+      return json({ ratings: results || [] });
     }
     if (rateM && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول لتقييم اللعبة', 401);
       const b = await readJson(req);
-      const stars = Math.min(5, Math.max(1, Number(b?.stars || 5)));
+      const stars = Math.min(5, Math.max(1, Math.round(Number(b?.stars || 5))));
       await env.DB.batch([
-        env.DB.prepare(`INSERT OR REPLACE INTO game_ratings (user_id, game_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?)`).bind(u.id, rateM[1], stars, String(b?.comment || '').slice(0, 300), nowSec()),
+        env.DB.prepare(`INSERT OR REPLACE INTO game_ratings (user_id, game_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?)`).bind(u.id, rateM[1], stars, String(b?.comment || '').trim().slice(0, 300), nowSec()),
         env.DB.prepare('UPDATE users SET xp = xp + 5 WHERE id = ?').bind(u.id)
       ]);
+      await invalidateCatalogCache(env);
+      await evaluateUserAchievements(env, u.id);
       return json({ ok: true });
     }
 
-    // V5: Helpful Vote on Rating
     if (path === '/api/ratings/helpful' && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول للتصويت', 401);
@@ -571,28 +1078,50 @@ self.addEventListener('fetch', (e) => {
       return json({ voted: true });
     }
 
-    // V5: Player Account Stats & Streak
-    if (path === '/api/account/stats' && method === 'GET') {
+    // REAL CLOUD SAVES (multi-slot in D1)
+    const saveM = path.match(/^\/api\/games\/([^/]+)\/save$/);
+    if (saveM && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول للمزامنة السحابية', 401);
+      const slot = String(url.searchParams.get('slot') || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+      const row = await env.DB.prepare('SELECT save_json, updated_at FROM cloud_save_slots WHERE user_id = ? AND game_id = ? AND slot = ?').bind(u.id, saveM[1], slot).first().catch(() => null);
+      if (!row) return json({ data: null, updatedAt: null });
+      let data = null;
+      try { data = JSON.parse(row.save_json); } catch {}
+      return json({ data, updatedAt: row.updated_at });
+    }
+    if (saveM && method === 'PUT') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول للحفظ السحابي', 401);
+      const rl = await rateLimit(env, `save:${u.id}`, 30, 60);
+      if (!rl.ok) return err('rate_limited', 'طلبات حفظ كثيرة، انتظر لحظة', 429);
+      const b = await readJson(req);
+      const slot = String(b?.slot || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+      const raw = JSON.stringify(b?.data === undefined ? null : b.data);
+      if (raw.length > 65536) return err('quota_exceeded', 'الحد الأقصى للحفظ 64KB', 413);
+      const countRow = await env.DB.prepare('SELECT COUNT(*) AS c FROM cloud_save_slots WHERE user_id = ? AND game_id = ?').bind(u.id, saveM[1]).first().catch(() => ({ c: 0 }));
+      const exists = await env.DB.prepare('SELECT 1 FROM cloud_save_slots WHERE user_id = ? AND game_id = ? AND slot = ?').bind(u.id, saveM[1], slot).first();
+      if (!exists && (countRow?.c || 0) >= 10) return err('slot_limit', 'الحد الأقصى 10 فتحات حفظ لكل لعبة', 400);
+      const ts = nowSec();
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO cloud_save_slots (user_id, game_id, slot, save_json, size_bytes, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(u.id, saveM[1], slot, raw, raw.length, ts).run();
+      await evaluateUserAchievements(env, u.id, { cloudSaved: true });
+      return json({ ok: true, slot, sizeBytes: raw.length, updatedAt: ts });
+    }
+    if (saveM && method === 'DELETE') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
-      const [streak, favs, ratings, sessions] = await Promise.all([
-        env.DB.prepare('SELECT current_streak, longest_streak, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first().catch(() => null),
-        env.DB.prepare('SELECT COUNT(*) AS c FROM game_favorites WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
-        env.DB.prepare('SELECT COUNT(*) AS c FROM game_ratings WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 })),
-        env.DB.prepare('SELECT COUNT(*) AS c FROM play_sessions WHERE user_id = ?').bind(u.id).first().catch(() => ({ c: 0 }))
-      ]);
-      return json({
-        streak: streak?.current_streak || 0,
-        longestStreak: streak?.longest_streak || 0,
-        totalSessions: streak?.total_sessions || sessions?.c || 0,
-        favoritesCount: favs?.c || 0,
-        ratingsCount: ratings?.c || 0
-      });
+      const slot = String(url.searchParams.get('slot') || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+      await env.DB.prepare('DELETE FROM cloud_save_slots WHERE user_id = ? AND game_id = ? AND slot = ?').bind(u.id, saveM[1], slot).run();
+      return json({ ok: true });
     }
 
-    // V5: In-Game Problem Report
+    // REPORTS & UNIFIED ERROR TELEMETRY
     const repM = path.match(/^\/api\/games\/([^/]+)\/report$/);
     if (repM && method === 'POST') {
+      const rl = await rateLimit(env, `rep:${getClientIp(req)}`, 8, 300);
+      if (!rl.ok) return err('rate_limited', 'تم إرسال بلاغات كثيرة مؤخراً', 429);
       const u = await getSessionUser(req, env);
       const b = await readJson(req);
       const reason = String(b?.reason || '').trim().slice(0, 60);
@@ -602,96 +1131,189 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true });
     }
 
-    // V5: Game JS Error Telemetry
     const errM = path.match(/^\/api\/games\/([^/]+)\/error$/);
     if (errM && method === 'POST') {
+      const rl = await rateLimit(env, `errlog:${getClientIp(req)}:${errM[1]}`, 15, 60);
+      if (!rl.ok) return json({ ok: false, limited: true });
       const b = await readJson(req);
       const message = String(b?.message || '').trim().slice(0, 300);
       if (!message) return json({ ok: false });
-      await env.DB.prepare(`INSERT INTO game_errors (id, game_id, message, source, line, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .bind(uid(), errM[1], message, String(b?.source || '').slice(0, 180), Number(b?.line || 0), (req.headers.get('User-Agent') || '').slice(0, 180), nowSec()).run();
+      const source = String(b?.source || '').slice(0, 180);
+      const line = Number(b?.line || 0);
+      const ts = nowSec();
+      const existing = await env.DB.prepare(
+        `SELECT id FROM game_error_logs WHERE game_id = ? AND message = ? AND source = ? AND line = ? AND resolved = 0 LIMIT 1`
+      ).bind(errM[1], message, source, line).first().catch(() => null);
+      if (existing) {
+        await env.DB.prepare(`UPDATE game_error_logs SET occurrences = occurrences + 1, last_seen_at = ? WHERE id = ?`).bind(ts, existing.id).run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO game_error_logs (id, game_id, version_id, message, source, line, col, stack_trace, user_agent, occurrences, resolved, first_seen_at, last_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
+        ).bind(uid(), errM[1], String(b?.versionId || '').slice(0, 64), message, source, line, Number(b?.col || 0), String(b?.stack || '').slice(0, 1000), (req.headers.get('User-Agent') || '').slice(0, 180), ts, ts).run();
+      }
       return json({ ok: true });
     }
 
+    // PLAY SESSION START
     const sm = path.match(/^\/api\/games\/([^/]+)\/session$/);
     if (sm && method === 'POST') {
-      const g = await env.DB.prepare('SELECT id, title_ar, active_version_id, status FROM games WHERE id = ?').bind(sm[1]).first();
+      const g = await env.DB.prepare(
+        `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.active_version_id, g.status, g.plays_count,
+         u.display_name AS developer_name,
+         COALESCE((SELECT v.version_tag FROM game_versions v WHERE v.id = g.active_version_id), '1.0.0') AS version_tag,
+         COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
+         (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
+         (SELECT COUNT(*) FROM game_ratings r WHERE r.game_id = g.id) AS ratings_count
+         FROM games g LEFT JOIN users u ON u.id = g.developer_id WHERE g.id = ? OR g.slug = ? LIMIT 1`
+      ).bind(sm[1], sm[1]).first();
       if (!g || g.status !== 'live') return err('not_found', 'اللعبة غير متاحة حالياً', 404);
       const u = await getSessionUser(req, env);
       const sid = uid();
+      const ts = nowSec();
+      const day = todayStr();
       const stmts = [
         env.DB.prepare('INSERT INTO play_sessions (id, game_id, version_id, user_id, session_secret, started_at, device_type) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .bind(sid, g.id, g.active_version_id, u ? u.id : null, toHex(crypto.getRandomValues(new Uint8Array(16))), nowSec(), /mobile|android|iphone/i.test(req.headers.get('User-Agent') || '') ? 'mobile' : 'desktop'),
+          .bind(sid, g.id, g.active_version_id, u ? u.id : null, toHex(crypto.getRandomValues(new Uint8Array(16))), ts, /mobile|android|iphone|ipad/i.test(req.headers.get('User-Agent') || '') ? 'mobile' : 'desktop'),
         env.DB.prepare('UPDATE games SET plays_count = plays_count + 1 WHERE id = ?').bind(g.id)
       ];
       if (u) stmts.push(env.DB.prepare('UPDATE users SET xp = xp + 3 WHERE id = ?').bind(u.id));
       await env.DB.batch(stmts);
+      await bumpDailyStat(env, g.id, { plays: 1 });
+
+      let unlocked = [];
       if (u) {
         try {
-          const today = new Date().toISOString().slice(0, 10);
           const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
           const stRow = await env.DB.prepare('SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?').bind(u.id).first();
           if (!stRow) {
-            await env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, today, nowSec()).run();
+            await env.DB.prepare('INSERT INTO user_streaks (user_id, current_streak, longest_streak, last_play_day, total_sessions, updated_at) VALUES (?, 1, 1, ?, 1, ?)').bind(u.id, day, ts).run();
           } else {
-            const cur = stRow.last_play_day === today ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
+            const cur = stRow.last_play_day === day ? stRow.current_streak : (stRow.last_play_day === yday ? stRow.current_streak + 1 : 1);
             const lng = Math.max(stRow.longest_streak || 1, cur);
-            await env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, today, nowSec(), u.id).run();
+            await env.DB.prepare('UPDATE user_streaks SET current_streak = ?, longest_streak = ?, last_play_day = ?, total_sessions = total_sessions + 1, updated_at = ? WHERE user_id = ?').bind(cur, lng, day, ts, u.id).run();
           }
+          await env.DB.prepare(
+            `INSERT INTO user_play_days (user_id, day, sessions) VALUES (?, ?, 1)
+             ON CONFLICT(user_id, day) DO UPDATE SET sessions = sessions + 1`
+          ).bind(u.id, day).run();
+          unlocked = await evaluateUserAchievements(env, u.id, { played: true });
         } catch (_) {}
       }
       const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
-      const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
-      return json({ sessionId: sid, titleAr: g.title_ar, iframeUrl: `${playOrigin}/g/${g.id}/${g.active_version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&sid=${sid}&gid=${g.id}&vid=${g.active_version_id}` });
+      const fav = u ? await env.DB.prepare('SELECT 1 FROM game_favorites WHERE user_id = ? AND game_id = ?').bind(u.id, g.id).first() : null;
+      return json({
+        sessionId: sid,
+        gameId: g.id,
+        titleAr: g.title_ar,
+        game: { ...g, is_fav: fav ? 1 : 0 },
+        unlocked,
+        iframeUrl: `${playOrigin}/g/${g.id}/${g.active_version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&sid=${sid}&gid=${g.id}&vid=${g.active_version_id}`
+      });
     }
 
+    // SCORE SUBMISSION (FIXED SCHEMA + ANTI-CHEAT)
     const scM = path.match(/^\/api\/games\/([^/]+)\/score$/);
     if (scM && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول لحفظ نتيجتك في لوحة الصدارة', 401);
+      const rl = await rateLimit(env, `score:${u.id}:${scM[1]}`, 20, 60);
+      if (!rl.ok) return err('rate_limited', 'طلبات تسجيل نتائج سريعة جداً', 429);
       const b = await readJson(req);
       const score = Number(b?.score);
-      if (!Number.isFinite(score) || score < 0) return err('invalid_score', 'نتيجة غير صالحة', 400);
-      const ex = await env.DB.prepare('SELECT score FROM leaderboards WHERE game_id = ? AND user_id = ?').bind(scM[1], u.id).first().catch(() => null);
-      if (!ex || score > Number(ex.score || 0)) {
+      if (!Number.isFinite(score) || score < 0 || score > 1e12) return err('invalid_score', 'نتيجة غير صالحة', 400);
+      const roundedScore = Math.floor(score);
+      const g = await env.DB.prepare('SELECT id, max_score_per_sec, status FROM games WHERE id = ?').bind(scM[1]).first();
+      if (!g || g.status !== 'live') return err('not_found', 'اللعبة غير متاحة', 404);
+
+      const sessionId = String(b?.sessionId || '');
+      let verified = 1;
+      if (sessionId) {
+        const ps = await env.DB.prepare('SELECT id, started_at, user_id FROM play_sessions WHERE id = ? AND game_id = ?').bind(sessionId, g.id).first();
+        if (!ps || (ps.user_id && ps.user_id !== u.id)) return err('invalid_session', 'جلسة لعب غير صالحة', 403);
+        const elapsed = Math.max(2, nowSec() - Number(ps.started_at || nowSec()));
+        const maxPerSec = Math.max(50, Number(g.max_score_per_sec || 50));
+        // Anti-cheat guard with generous allowance for burst arcade games
+        if (roundedScore > elapsed * maxPerSec * 10 && roundedScore > 50000) {
+          verified = 0;
+        }
+      }
+      if (!verified) return err('score_rejected', 'النتيجة غير منطقية مقارنة بمدة اللعب', 400);
+
+      const ex = await env.DB.prepare('SELECT score FROM game_best_scores WHERE game_id = ? AND user_id = ?').bind(g.id, u.id).first().catch(() => null);
+      const isNewBest = !ex || roundedScore > Number(ex.score || 0);
+      let rank = null;
+      if (isNewBest) {
         await env.DB.batch([
-          env.DB.prepare('INSERT OR REPLACE INTO leaderboards (game_id, user_id, score, updated_at) VALUES (?, ?, ?, ?)').bind(scM[1], u.id, score, nowSec()),
+          env.DB.prepare(
+            `INSERT OR REPLACE INTO game_best_scores (game_id, user_id, score, session_id, verified, plays_at_record, updated_at)
+             VALUES (?, ?, ?, ?, 1, 0, ?)`
+          ).bind(g.id, u.id, roundedScore, sessionId, nowSec()),
           env.DB.prepare('UPDATE users SET xp = xp + 5 WHERE id = ?').bind(u.id)
         ]);
-        return json({ ok: true, best: true, score });
+        await bumpDailyStat(env, g.id, { scores: 1 });
+        const higher = await env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ? AND score > ?').bind(g.id, roundedScore).first().catch(() => ({ c: 0 }));
+        rank = (higher?.c || 0) + 1;
+        await evaluateUserAchievements(env, u.id, { scored: true, rank });
+        return json({ ok: true, best: true, score: roundedScore, rank });
       }
       return json({ ok: true, best: false, score: ex.score });
     }
 
-        const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
+    // GAME LEADERBOARD (reads game_best_scores + user's rank)
+    const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
     if (lm && method === 'GET') {
+      const u = await getSessionUser(req, env);
       const { results } = await env.DB.prepare(
-        `SELECT l.score, u.display_name FROM leaderboards l JOIN users u ON u.id = l.user_id WHERE l.game_id = ? ORDER BY l.score DESC LIMIT 20`
-      ).bind(lm[1]).all();
-      return json({ scores: results });
+        `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
+         FROM game_best_scores l JOIN users u ON u.id = l.user_id
+         WHERE l.game_id = ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
+      ).bind(lm[1]).all().catch(() => ({ results: [] }));
+      let scores = results || [];
+      let myEntry = null;
+      if (u) {
+        const myRow = await env.DB.prepare('SELECT score, updated_at FROM game_best_scores WHERE game_id = ? AND user_id = ?').bind(lm[1], u.id).first().catch(() => null);
+        if (myRow) {
+          const higher = await env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ? AND score > ?').bind(lm[1], myRow.score).first().catch(() => ({ c: 0 }));
+          myEntry = { rank: (higher?.c || 0) + 1, score: myRow.score };
+        }
+      }
+      return json({ scores, myEntry });
     }
 
+    // HARDENED AD DECISION (prevents revenue farming!)
     if (path === '/api/ad/decision' && method === 'POST') {
       const b = await readJson(req);
       const type = b?.type === 'rewarded' ? 'rewarded' : 'midgame';
-      if ((await getSetting(env, 'ads_enabled', 'true')) === 'false') return json({ show: false });
-      const cooldown = Number(await getSetting(env, 'midgame_cooldown_sec', '180'));
-      const s = b?.sessionId ? await env.DB.prepare('SELECT id, game_id, last_ad_at FROM play_sessions WHERE id = ?').bind(b.sessionId).first() : null;
+      if ((await getSetting(env, 'ads_enabled', 'true')) === 'false') return json({ show: false, reason: 'disabled' });
+      const sessionId = String(b?.sessionId || '');
+      if (!sessionId) return json({ show: false, reason: 'no_session' });
+      const s = await env.DB.prepare('SELECT id, game_id, started_at, last_ad_at FROM play_sessions WHERE id = ?').bind(sessionId).first();
+      if (!s) return json({ show: false, reason: 'invalid_session' });
       const ts = nowSec();
-      if (type === 'midgame' && s?.last_ad_at && (ts - s.last_ad_at) < cooldown) return json({ show: false, reason: 'cooldown' });
-      if (s) {
-        const g = await env.DB.prepare('SELECT developer_id FROM games WHERE id = ?').bind(s.game_id).first();
-        const ecpm = Number(await getSetting(env, type === 'rewarded' ? 'ecpm_rewarded_usd' : 'ecpm_midgame_usd', type === 'rewarded' ? '3.50' : '1.80'));
-        const sharePct = Number(await getSetting(env, 'rev_share_percent', '70')) / 100;
-        const gross = ecpm / 1000;
-        const stmts = [env.DB.prepare('UPDATE play_sessions SET last_ad_at = ? WHERE id = ?').bind(ts, s.id)];
-        if (g) stmts.push(env.DB.prepare(`INSERT INTO earnings_ledger (id, developer_id, game_id, session_id, source_type, gross_usd, dev_share_usd, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(uid(), g.developer_id, s.game_id, s.id, type === 'rewarded' ? 'rewarded_ad' : 'midgame_ad', gross, gross * sharePct, ts));
-        await env.DB.batch(stmts);
+      if ((ts - Number(s.started_at || 0)) > 6 * 3600) return json({ show: false, reason: 'session_expired' });
+      const cooldown = type === 'midgame' ? Number(await getSetting(env, 'midgame_cooldown_sec', '180')) : 15;
+      if (s.last_ad_at && (ts - Number(s.last_ad_at)) < cooldown) return json({ show: false, reason: 'cooldown' });
+      const cap = Math.max(1, Number(await getSetting(env, 'ad_daily_cap_per_session', '8')));
+      const shownCount = await env.DB.prepare('SELECT COUNT(*) AS c FROM earnings_ledger WHERE session_id = ?').bind(s.id).first().catch(() => ({ c: 0 }));
+      if ((shownCount?.c || 0) >= cap) return json({ show: false, reason: 'cap_reached' });
+      const g = await env.DB.prepare('SELECT developer_id FROM games WHERE id = ?').bind(s.game_id).first();
+      const ecpm = Number(await getSetting(env, type === 'rewarded' ? 'ecpm_rewarded_usd' : 'ecpm_midgame_usd', type === 'rewarded' ? '3.50' : '1.80'));
+      const sharePct = Math.min(100, Math.max(0, Number(await getSetting(env, 'rev_share_percent', '70')))) / 100;
+      const gross = ecpm / 1000;
+      const stmts = [env.DB.prepare('UPDATE play_sessions SET last_ad_at = ? WHERE id = ?').bind(ts, s.id)];
+      if (g) {
+        stmts.push(
+          env.DB.prepare(`INSERT INTO earnings_ledger (id, developer_id, game_id, session_id, source_type, gross_usd, dev_share_usd, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(uid(), g.developer_id, s.game_id, s.id, type === 'rewarded' ? 'rewarded_ad' : 'midgame_ad', gross, gross * sharePct, ts)
+        );
       }
+      await env.DB.batch(stmts);
+      await bumpDailyStat(env, s.game_id, { ads: 1, revenue: gross });
       return json({ show: true, type });
     }
 
-    // DEVELOPER API (with automatic lossless Gzip compression on upload!)
+    // DEVELOPER STUDIO APIs
     if (path.startsWith('/api/dev/')) {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
@@ -699,26 +1321,93 @@ self.addEventListener('fetch', (e) => {
 
       if (path === '/api/dev/games' && method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT g.*, (SELECT gr.feedback_note FROM game_reviews gr WHERE gr.game_id = g.id ORDER BY gr.reviewed_at DESC LIMIT 1) AS last_feedback,
-           (SELECT gv.id FROM game_versions gv WHERE gv.game_id = g.id ORDER BY gv.created_at DESC LIMIT 1) AS latest_version_id
+          `SELECT g.*,
+           (SELECT gr.feedback_note FROM game_reviews gr WHERE gr.game_id = g.id ORDER BY gr.reviewed_at DESC LIMIT 1) AS last_feedback,
+           (SELECT gr.feedback_note FROM game_reviews gr WHERE gr.game_id = g.id ORDER BY gr.reviewed_at DESC LIMIT 1) AS feedback_note,
+           (SELECT gv.id FROM game_versions gv WHERE gv.game_id = g.id ORDER BY gv.created_at DESC LIMIT 1) AS latest_version_id,
+           (SELECT gv.version_tag FROM game_versions gv WHERE gv.game_id = g.id ORDER BY gv.created_at DESC LIMIT 1) AS latest_version_tag,
+           (SELECT COALESCE(SUM(bundle_size_kb), 0) FROM game_versions gv WHERE gv.id = g.active_version_id) AS active_size_kb,
+           (SELECT COUNT(*) FROM game_error_logs el WHERE el.game_id = g.id AND el.resolved = 0) AS open_errors,
+           (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating
            FROM games g WHERE g.developer_id = ? ORDER BY g.updated_at DESC`
         ).bind(u.id).all();
-        return json({ games: results });
+        return json({ games: results || [] });
       }
 
       if (path === '/api/dev/games' && method === 'POST') {
         const b = await readJson(req);
-        const titleAr = String(b?.titleAr || b?.titleEn || '').trim();
+        const titleAr = String(b?.titleAr || b?.titleEn || '').trim().slice(0, 80);
         if (!titleAr) return err('invalid_input', 'أدخل اسم اللعبة على الأقل', 400);
-        const titleEn = String(b?.titleEn || titleAr).trim();
+        const titleEn = String(b?.titleEn || titleAr).trim().slice(0, 80);
         const gameId = uid(); const versionId = uid(); const ts = nowSec();
         const rawSlug = String(b?.slug || titleEn || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
         const slug = (rawSlug || 'game') + '-' + gameId.slice(0, 6);
+        const orientation = ['portrait', 'landscape', 'any'].includes(b?.orientation) ? b.orientation : 'any';
         await env.DB.batch([
-          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`).bind(gameId, slug, titleAr, titleEn, String(b?.descriptionAr || ''), String(b?.descriptionEn || ''), b?.category || 'arcade', b?.orientation || 'any', u.id, ts, ts),
-          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, String(b?.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
+          env.DB.prepare(`INSERT INTO games (id, slug, title_ar, title_en, description_ar, description_en, category, orientation, status, developer_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`)
+            .bind(gameId, slug, titleAr, titleEn, String(b?.descriptionAr || '').slice(0, 2000), String(b?.descriptionEn || '').slice(0, 2000), b?.category || 'arcade', orientation, u.id, ts, ts),
+          env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`)
+            .bind(versionId, gameId, String(b?.versionTag || '1.0.0').slice(0, 20), `games/${gameId}/${versionId}/`, ts)
         ]);
         return json({ ok: true, gameId, versionId, slug }, 201);
+      }
+
+      // Game Versions list & create new version & rollback
+      const devVerM = path.match(/^\/api\/dev\/games\/([^/]+)\/versions$/);
+      if (devVerM && method === 'GET') {
+        const g = await env.DB.prepare('SELECT id, developer_id, active_version_id FROM games WHERE id = ?').bind(devVerM[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const { results } = await env.DB.prepare(
+          `SELECT v.*, (SELECT gr.feedback_note FROM game_reviews gr WHERE gr.version_id = v.id ORDER BY gr.reviewed_at DESC LIMIT 1) AS review_note
+           FROM game_versions v WHERE v.game_id = ? ORDER BY v.created_at DESC LIMIT 20`
+        ).bind(g.id).all();
+        return json({ versions: results || [], activeVersionId: g.active_version_id });
+      }
+      if (devVerM && method === 'POST') {
+        const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(devVerM[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const b = await readJson(req);
+        const vid = uid();
+        const tag = String(b?.versionTag || '1.1.0').slice(0, 20);
+        await env.DB.prepare(
+          `INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`
+        ).bind(vid, g.id, tag, `games/${g.id}/${vid}/`, nowSec()).run();
+        return json({ ok: true, versionId: vid, versionTag: tag }, 201);
+      }
+
+      const devRollbackM = path.match(/^\/api\/dev\/games\/([^/]+)\/rollback$/);
+      if (devRollbackM && method === 'POST') {
+        const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(devRollbackM[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const b = await readJson(req);
+        const v = await env.DB.prepare(`SELECT id, status FROM game_versions WHERE id = ? AND game_id = ?`).bind(String(b?.versionId || ''), g.id).first();
+        if (!v || v.status !== 'approved') return err('invalid_version', 'يمكن التراجع فقط إلى إصدار معتمد سابقاً', 400);
+        await env.DB.prepare(`UPDATE games SET active_version_id = ?, updated_at = ? WHERE id = ?`).bind(v.id, nowSec(), g.id).run();
+        await invalidateCatalogCache(env);
+        await logAudit(env, u.id, 'game_rollback', 'game', g.id, { versionId: v.id });
+        return json({ ok: true, activeVersionId: v.id });
+      }
+
+      const devAnaM = path.match(/^\/api\/dev\/games\/([^/]+)\/analytics$/);
+      if (devAnaM && method === 'GET') {
+        const g = await env.DB.prepare('SELECT id, developer_id, plays_count, title_ar FROM games WHERE id = ?').bind(devAnaM[1]).first();
+        if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
+        const [daily, devices, errCount, scoresCount, ratingRow] = await Promise.all([
+          env.DB.prepare('SELECT day, plays, scores_submitted, ad_impressions, revenue_usd FROM daily_stats WHERE game_id = ? ORDER BY day DESC LIMIT 14').bind(g.id).all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT device_type, COUNT(*) AS c FROM play_sessions WHERE game_id = ? GROUP BY device_type').bind(g.id).all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT COUNT(*) AS c FROM game_error_logs WHERE game_id = ? AND resolved = 0').bind(g.id).first().catch(() => ({ c: 0 })),
+          env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ?').bind(g.id).first().catch(() => ({ c: 0 })),
+          env.DB.prepare('SELECT AVG(stars) AS avg, COUNT(*) AS c FROM game_ratings WHERE game_id = ?').bind(g.id).first().catch(() => ({ avg: 0, c: 0 }))
+        ]);
+        return json({
+          game: g,
+          daily: (daily.results || []).reverse(),
+          devices: devices.results || [],
+          openErrors: errCount?.c || 0,
+          rankedPlayers: scoresCount?.c || 0,
+          avgRating: Number(ratingRow?.avg || 0),
+          ratingsCount: ratingRow?.c || 0
+        });
       }
 
       if (path === '/api/dev/upload/cover' && method === 'POST') {
@@ -730,10 +1419,13 @@ self.addEventListener('fetch', (e) => {
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         const ext = (file.name.split('.').pop() || 'webp').toLowerCase().replace(/[^a-z0-9]/g, '');
         if (!['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return err('invalid_type', 'صيغة غير مدعومة', 400);
+        const buf = await file.arrayBuffer();
+        if (buf.byteLength > 5 * 1024 * 1024) return err('too_large', 'أقصى حجم لصورة الغلاف 5MB', 413);
         const fn = `${uid()}.${ext}`;
-        await env.GAMES_BUCKET.put(`covers/${gameId}/${fn}`, await file.arrayBuffer(), { httpMetadata: { contentType: MIME[ext] } });
+        await env.GAMES_BUCKET.put(`covers/${gameId}/${fn}`, buf, { httpMetadata: { contentType: MIME[ext] } });
         const urlPath = `/media/covers/${gameId}/${fn}`;
         await env.DB.prepare('UPDATE games SET thumbnail_url = ?, updated_at = ? WHERE id = ?').bind(urlPath, nowSec(), gameId).run();
+        await invalidateCatalogCache(env);
         return json({ ok: true, url: urlPath });
       }
 
@@ -742,36 +1434,44 @@ self.addEventListener('fetch', (e) => {
         const gameId = String(fd.get('gameId') || '');
         let versionId = String(fd.get('versionId') || '');
         const versionTag = String(fd.get('versionTag') || '1.0.0').slice(0, 20);
+        const relPathRaw = String(fd.get('relPath') || '');
         const file = fd.get('file');
         if (!gameId || !file || typeof file === 'string') return err('invalid_upload', 'بيانات الملف ناقصة', 400);
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(gameId).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         if (!versionId) {
           const lv = await env.DB.prepare('SELECT id FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(gameId).first();
-          if (lv && lv.id) {
-            versionId = lv.id;
-          } else {
+          if (lv?.id) versionId = lv.id;
+          else {
             versionId = uid();
-            await env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`).bind(versionId, gameId, versionTag, `games/${gameId}/${versionId}/`, nowSec()).run();
+            await env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, created_at) VALUES (?, ?, ?, ?, 0, 'draft', ?)`)
+              .bind(versionId, gameId, versionTag, `games/${gameId}/${versionId}/`, nowSec()).run();
           }
         }
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const ext = (safeName.split('.').pop() || '').toLowerCase();
-        if (!MIME[ext]) return err('invalid_type', 'نوع الملف غير مسموح', 400);
+        const safeRel = sanitizeRelativePath(relPathRaw || file.name);
+        const ext = (safeRel.split('.').pop() || '').toLowerCase();
+        if (!safeRel || !MIME[ext]) return err('invalid_type', `نوع الملف غير مسموح: ${ext || 'unknown'}`, 400);
         const rawBuf = await file.arrayBuffer();
+        const maxMb = Math.max(5, Number(await getSetting(env, 'max_bundle_mb', '25')));
+        const verRow = await env.DB.prepare('SELECT bundle_size_kb FROM game_versions WHERE id = ?').bind(versionId).first();
+        const storedEstimateKb = Math.round(rawBuf.byteLength / 1024);
+        if (((verRow?.bundle_size_kb || 0) + storedEstimateKb) > maxMb * 1024) {
+          return err('bundle_too_large', `تم تجاوز الحد الأقصى لحجم اللعبة (${maxMb} MB)`, 413);
+        }
         const { data: finalBuf, encoding } = COMPRESSIBLE_EXT.has(ext) ? await gzipBuffer(rawBuf) : { data: rawBuf, encoding: 'none' };
         const httpMetadata = { contentType: MIME[ext] };
         if (encoding === 'gzip') httpMetadata.contentEncoding = 'gzip';
-        await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/${safeName}`, finalBuf, { httpMetadata });
-        if (ext === 'html' && safeName.toLowerCase() !== 'index.html') {
+        await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/${safeRel}`, finalBuf, { httpMetadata });
+        if ((ext === 'html' || ext === 'htm') && safeRel.toLowerCase() !== 'index.html' && !safeRel.includes('/')) {
           await env.GAMES_BUCKET.put(`games/${gameId}/${versionId}/index.html`, finalBuf, { httpMetadata });
         }
         const storedKb = Math.max(1, Math.round(finalBuf.byteLength / 1024));
         await env.DB.batch([
           env.DB.prepare('UPDATE game_versions SET bundle_size_kb = bundle_size_kb + ? WHERE id = ?').bind(storedKb, versionId),
-          env.DB.prepare(`INSERT INTO file_compression_stats (id, game_id, version_id, file_name, raw_bytes, stored_bytes, encoding, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(uid(), gameId, versionId, safeName, rawBuf.byteLength, finalBuf.byteLength, encoding, nowSec())
+          env.DB.prepare(`INSERT INTO file_compression_stats (id, game_id, version_id, file_name, raw_bytes, stored_bytes, encoding, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(uid(), gameId, versionId, safeRel, rawBuf.byteLength, finalBuf.byteLength, encoding, nowSec())
         ]);
-        return json({ ok: true, fileName: safeName, rawBytes: rawBuf.byteLength, storedBytes: finalBuf.byteLength, encoding });
+        return json({ ok: true, versionId, fileName: safeRel, rawBytes: rawBuf.byteLength, storedBytes: finalBuf.byteLength, encoding });
       }
 
       const devEdit = path.match(/^\/api\/dev\/games\/([^/]+)$/);
@@ -779,8 +1479,10 @@ self.addEventListener('fetch', (e) => {
         const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(devEdit[1]).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         const b = await readJson(req);
+        const orientation = ['portrait', 'landscape', 'any'].includes(b?.orientation) ? b.orientation : 'any';
         await env.DB.prepare(`UPDATE games SET title_ar = ?, title_en = ?, description_ar = ?, description_en = ?, category = ?, orientation = ?, updated_at = ? WHERE id = ?`)
-          .bind(String(b.titleAr || '').trim(), String(b.titleEn || '').trim(), String(b.descriptionAr || ''), String(b.descriptionEn || ''), b.category || 'arcade', b.orientation || 'any', nowSec(), g.id).run();
+          .bind(String(b.titleAr || '').trim().slice(0, 80), String(b.titleEn || '').trim().slice(0, 80), String(b.descriptionAr || '').slice(0, 2000), String(b.descriptionEn || '').slice(0, 2000), b.category || 'arcade', orientation, nowSec(), g.id).run();
+        await invalidateCatalogCache(env);
         return json({ ok: true });
       }
       if (devEdit && method === 'DELETE') {
@@ -788,6 +1490,7 @@ self.addEventListener('fetch', (e) => {
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         if (g.status === 'live' && u.role !== 'admin') return err('cannot_delete_live', 'لا يمكن حذف لعبة منشورة', 409);
         await env.DB.prepare('DELETE FROM games WHERE id = ?').bind(g.id).run();
+        await invalidateCatalogCache(env);
         return json({ ok: true });
       }
 
@@ -795,47 +1498,61 @@ self.addEventListener('fetch', (e) => {
       if (devPrev && method === 'GET') {
         const g = await env.DB.prepare('SELECT id, title_ar, developer_id FROM games WHERE id = ?').bind(devPrev[1]).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
-        const v = await env.DB.prepare('SELECT id, version_tag FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(g.id).first();
+        const reqVid = url.searchParams.get('versionId');
+        const v = reqVid
+          ? await env.DB.prepare('SELECT id, version_tag FROM game_versions WHERE id = ? AND game_id = ?').bind(reqVid, g.id).first()
+          : await env.DB.prepare('SELECT id, version_tag FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(g.id).first();
         if (!v) return err('no_version', 'لا توجد نسخة مرفوعة بعد', 404);
         const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
-        const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
         return json({ titleAr: g.title_ar, versionTag: v.version_tag, previewUrl: `${playOrigin}/g/${g.id}/${v.id}/index.html?portal=${encodeURIComponent(portalOrigin)}&mode=sandbox&gid=${g.id}&vid=${v.id}` });
       }
 
       const sub = path.match(/^\/api\/dev\/games\/([^/]+)\/submit$/);
       if (sub && method === 'POST') {
-        const g = await env.DB.prepare('SELECT id, developer_id FROM games WHERE id = ?').bind(sub[1]).first();
+        const g = await env.DB.prepare('SELECT id, developer_id, status FROM games WHERE id = ?').bind(sub[1]).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         const b = await readJson(req);
         const ts = nowSec();
         let vid = b?.versionId || (await env.DB.prepare('SELECT id FROM game_versions WHERE game_id = ? ORDER BY created_at DESC LIMIT 1').bind(g.id).first())?.id;
-        if (!vid) {
-          vid = uid();
-          await env.DB.prepare(`INSERT INTO game_versions (id, game_id, version_tag, r2_prefix, bundle_size_kb, status, submitted_at, created_at) VALUES (?, ?, ?, ?, 0, 'pending_review', ?, ?)`).bind(vid, g.id, String(b?.versionTag || '1.0.0'), `games/${g.id}/${vid}/`, ts, ts).run();
-        } else {
-          await env.DB.prepare(`UPDATE game_versions SET status = 'pending_review', submitted_at = ? WHERE id = ?`).bind(ts, vid).run();
+        if (!vid) return err('no_version', 'ارفع ملفات اللعبة أولاً قبل إرسالها للمراجعة', 400);
+        await env.DB.prepare(`UPDATE game_versions SET status = 'pending_review', submitted_at = ? WHERE id = ? AND game_id = ?`).bind(ts, vid, g.id).run();
+        // Keep game live while a NEW version update is being reviewed!
+        if (g.status !== 'live') {
+          await env.DB.prepare(`UPDATE games SET status = 'pending_review', updated_at = ? WHERE id = ?`).bind(ts, g.id).run();
         }
-        await env.DB.prepare(`UPDATE games SET status = 'pending_review', updated_at = ? WHERE id = ?`).bind(ts, g.id).run();
         return json({ ok: true, versionId: vid });
       }
 
       if (path === '/api/dev/earnings' && method === 'GET') {
-        const total = await env.DB.prepare(`SELECT COALESCE(SUM(dev_share_usd), 0) AS totalUsd, COUNT(*) AS impressions FROM earnings_ledger WHERE developer_id = ?`).bind(u.id).first();
-        const paidOut = await env.DB.prepare(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM payout_requests WHERE developer_id = ? AND status IN ('pending', 'paid')`).bind(u.id).first();
-        const { results: byGame } = await env.DB.prepare(`SELECT g.title_ar, COUNT(e.id) AS impressions, COALESCE(SUM(e.dev_share_usd), 0) AS earned_usd FROM games g LEFT JOIN earnings_ledger e ON e.game_id = g.id WHERE g.developer_id = ? GROUP BY g.id`).bind(u.id).all();
-        const { results: payouts } = await env.DB.prepare(`SELECT id, amount_usd, method, destination, status FROM payout_requests WHERE developer_id = ? ORDER BY created_at DESC LIMIT 20`).bind(u.id).all();
-        return json({ summary: { totalUsd: total?.totalUsd || 0, availableUsd: Math.max(0, (total?.totalUsd || 0) - (paidOut?.s || 0)), impressions: total?.impressions || 0, revSharePercent: Number(await getSetting(env, 'rev_share_percent', '70')) }, byGame, payouts });
+        const sum = await computeAvailableEarnings(env, u.id);
+        const { results: byGame } = await env.DB.prepare(
+          `SELECT g.title_ar, COUNT(e.id) AS impressions, COALESCE(SUM(e.dev_share_usd), 0) AS earned_usd
+           FROM games g LEFT JOIN earnings_ledger e ON e.game_id = g.id WHERE g.developer_id = ? GROUP BY g.id ORDER BY earned_usd DESC`
+        ).bind(u.id).all();
+        const { results: payouts } = await env.DB.prepare(
+          `SELECT id, amount_usd, method, destination, status, note, created_at FROM payout_requests WHERE developer_id = ? ORDER BY created_at DESC LIMIT 20`
+        ).bind(u.id).all();
+        return json({
+          summary: {
+            ...sum,
+            revSharePercent: Number(await getSetting(env, 'rev_share_percent', '70')),
+            minPayoutUsd: Number(await getSetting(env, 'min_payout_usd', '10'))
+          },
+          byGame: byGame || [],
+          payouts: payouts || []
+        });
       }
 
-      // V5.5: Workers AI Arabic Game Description & English Title Generator
       if (path === '/api/dev/ai/describe' && method === 'POST') {
+        const rl = await rateLimit(env, `ai_desc:${u.id}`, 10, 60);
+        if (!rl.ok) return err('rate_limited', 'حاول مجدداً بعد دقيقة', 429);
         const b = await readJson(req);
         const title = String(b?.titleAr || '').trim().slice(0, 80);
         const category = String(b?.category || 'arcade');
         if (!title) return err('invalid', 'اكتب اسم اللعبة أولاً', 400);
         const out = await runWorkersAI(
           env,
-          'أنت كاتب محتوى ألعاب عربي محترف. اكتب وصفاً جذاباً ومختصراً للعبة HTML5 بالعربية (3 جمل كحد أقصى) يتضمن فكرة اللعبة وطريقة اللعب بدون مقدمات.',
+          'أنت كاتب محتوى ألعاب عربي محترف. اكتب وصفاً جذاباً ومختصراً للعبة HTML5 بالعربية (3 جمل كحد أقصى) يشمل الفكرة وطريقة اللعب بدون مقدمات.',
           `اسم اللعبة: ${title}\nالتصنيف: ${category}`,
           180
         );
@@ -843,22 +1560,48 @@ self.addEventListener('fetch', (e) => {
         return json({ descriptionAr: out.text });
       }
 
-            // V5: Dev Error Telemetry Viewer
       const devErrM = path.match(/^\/api\/dev\/games\/([^/]+)\/errors$/);
       if (devErrM && method === 'GET') {
         const own = await env.DB.prepare('SELECT id FROM games WHERE id = ? AND developer_id = ?').bind(devErrM[1], u.id).first();
         if (!own && u.role !== 'admin') return err('forbidden', 'غير مصرح', 403);
-        const { results } = await env.DB.prepare('SELECT id, message, source, line, created_at FROM game_errors WHERE game_id = ? ORDER BY created_at DESC LIMIT 30').bind(devErrM[1]).all().catch(() => ({ results: [] }));
+        const { results } = await env.DB.prepare(
+          `SELECT id, message, source, line, occurrences, resolved, last_seen_at FROM game_error_logs WHERE game_id = ? ORDER BY resolved ASC, last_seen_at DESC LIMIT 40`
+        ).bind(devErrM[1]).all().catch(() => ({ results: [] }));
         return json({ errors: results || [] });
       }
+      if (devErrM && method === 'DELETE') {
+        const own = await env.DB.prepare('SELECT id FROM games WHERE id = ? AND developer_id = ?').bind(devErrM[1], u.id).first();
+        if (!own && u.role !== 'admin') return err('forbidden', 'غير مصرح', 403);
+        await env.DB.prepare('DELETE FROM game_error_logs WHERE game_id = ?').bind(devErrM[1]).run();
+        return json({ ok: true });
+      }
 
+      const devErrResM = path.match(/^\/api\/dev\/games\/([^/]+)\/errors\/([^/]+)\/resolve$/);
+      if (devErrResM && method === 'POST') {
+        const own = await env.DB.prepare('SELECT id FROM games WHERE id = ? AND developer_id = ?').bind(devErrResM[1], u.id).first();
+        if (!own && u.role !== 'admin') return err('forbidden', 'غير مصرح', 403);
+        await env.DB.prepare('UPDATE game_error_logs SET resolved = 1 WHERE id = ? AND game_id = ?').bind(devErrResM[2], devErrResM[1]).run();
+        return json({ ok: true });
+      }
+
+      // SECURE PAYOUT REQUEST (validates available balance!)
       if (path === '/api/dev/payouts' && method === 'POST') {
         const b = await readJson(req);
         const amt = Number(b?.amountUsd);
         const minPay = Number(await getSetting(env, 'min_payout_usd', '10'));
-        if (!Number.isFinite(amt) || amt < minPay || !b?.destination) return err('invalid_payout', `الحد الأدنى للسحب هو $${minPay}`, 400);
+        const destination = String(b?.destination || '').trim().slice(0, 120);
+        if (!Number.isFinite(amt) || amt < minPay || !destination) {
+          return err('invalid_payout', `الحد الأدنى للسحب هو $${minPay} مع إدخال وسيلة الاستلام`, 400);
+        }
+        const sum = await computeAvailableEarnings(env, u.id);
+        if (amt > sum.availableUsd + 0.0001) {
+          return err('insufficient_balance', `رصيدك المتاح ($${sum.availableUsd.toFixed(2)}) لا يكفي لهذا الطلب`, 400);
+        }
         const ts = nowSec();
-        await env.DB.prepare(`INSERT INTO payout_requests (id, developer_id, amount_usd, method, destination, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`).bind(uid(), u.id, amt, String(b.method || 'bankily'), String(b.destination).slice(0, 120), ts, ts).run();
+        await env.DB.prepare(
+          `INSERT INTO payout_requests (id, developer_id, amount_usd, method, destination, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`
+        ).bind(uid(), u.id, Math.round(amt * 100) / 100, String(b.method || 'bankily').slice(0, 30), destination, ts, ts).run();
+        await notifyUser(env, u.id, 'payout', 'تم استلام طلب السحب', `مبلغ $${amt.toFixed(2)} عبر ${b.method || 'bankily'} قيد المراجعة.`, '/dev');
         return json({ ok: true });
       }
     }
@@ -869,22 +1612,41 @@ self.addEventListener('fetch', (e) => {
       if (!u || u.role !== 'admin' || !isAdminEmail(u.email, env)) return new Response('Not found', { status: 404 });
 
       if (path === '/api/admin/overview' && method === 'GET') {
-        const [gc, pc, uc, rev] = await Promise.all([
+        const [gc, liveC, pc, uc, rev, openReps, pendingDr, pendingPo, openErrs, dailyRows] = await Promise.all([
           env.DB.prepare('SELECT COUNT(*) AS c FROM games').first(),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM games WHERE status = 'live'`).first(),
           env.DB.prepare(`SELECT COUNT(*) AS c FROM game_versions WHERE status = 'pending_review'`).first(),
           env.DB.prepare('SELECT COUNT(*) AS c FROM users').first(),
-          env.DB.prepare('SELECT COALESCE(SUM(gross_usd), 0) AS c FROM earnings_ledger').first()
+          env.DB.prepare('SELECT COALESCE(SUM(gross_usd), 0) AS c FROM earnings_ledger').first(),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM game_reports WHERE status = 'open'`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM developer_requests WHERE status = 'pending'`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM payout_requests WHERE status = 'pending'`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM game_error_logs WHERE resolved = 0`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT day, plays, scores_submitted, ad_impressions, revenue_usd FROM daily_stats WHERE game_id = '__all__' ORDER BY day DESC LIMIT 14`).all().catch(() => ({ results: [] }))
         ]);
-        return json({ stats: { games: gc.c, pendingReviews: pc.c, users: uc.c, grossRevenueUsd: rev.c } });
+        return json({
+          stats: {
+            games: gc.c,
+            liveGames: liveC.c,
+            pendingReviews: pc.c,
+            users: uc.c,
+            grossRevenueUsd: rev.c,
+            openReports: openReps?.c || 0,
+            pendingDevRequests: pendingDr?.c || 0,
+            pendingPayouts: pendingPo?.c || 0,
+            openErrors: openErrs?.c || 0
+          },
+          daily: (dailyRows.results || []).reverse()
+        });
       }
 
       if (path === '/api/admin/reviews' && method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT v.id AS version_id, v.game_id, v.version_tag, v.bundle_size_kb, v.submitted_at, g.title_ar, g.description_ar, g.thumbnail_url, u.email AS developer_email
+          `SELECT v.id AS version_id, v.game_id, v.version_tag, v.bundle_size_kb, v.submitted_at, g.title_ar, g.description_ar, g.thumbnail_url, g.status AS game_status, u.email AS developer_email
            FROM game_versions v JOIN games g ON g.id = v.game_id JOIN users u ON u.id = g.developer_id
            WHERE v.status = 'pending_review' ORDER BY v.submitted_at ASC`
         ).all();
-        return json({ reviews: results });
+        return json({ reviews: results || [] });
       }
 
       const admPrev = path.match(/^\/api\/admin\/reviews\/([^/]+)\/preview$/);
@@ -892,7 +1654,6 @@ self.addEventListener('fetch', (e) => {
         const row = await env.DB.prepare(`SELECT v.id AS version_id, v.game_id, v.version_tag, g.title_ar FROM game_versions v JOIN games g ON g.id = v.game_id WHERE v.id = ? LIMIT 1`).bind(admPrev[1]).first();
         if (!row) return err('not_found', 'غير موجود', 404);
         const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
-        const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
         return json({ titleAr: row.title_ar, versionTag: row.version_tag, previewUrl: `${playOrigin}/g/${row.game_id}/${row.version_id}/index.html?portal=${encodeURIComponent(portalOrigin)}&mode=sandbox&gid=${row.game_id}&vid=${row.version_id}` });
       }
 
@@ -900,72 +1661,218 @@ self.addEventListener('fetch', (e) => {
       if (dm && method === 'POST') {
         const b = await readJson(req);
         if (!['approved', 'changes_requested', 'rejected'].includes(b?.decision)) return err('invalid_decision', 'قرار غير صالح', 400);
-        const ver = await env.DB.prepare('SELECT id, game_id FROM game_versions WHERE id = ?').bind(dm[1]).first();
+        const ver = await env.DB.prepare('SELECT v.id, v.game_id, v.version_tag, g.developer_id, g.title_ar, g.status AS game_status FROM game_versions v JOIN games g ON g.id = v.game_id WHERE v.id = ?').bind(dm[1]).first();
         if (!ver) return err('not_found', 'النسخة غير موجودة', 404);
+        const note = String(b.note || '').slice(0, 500);
         const ts = nowSec();
-        await env.DB.batch([
+        const stmts = [
           env.DB.prepare('UPDATE game_versions SET status = ? WHERE id = ?').bind(b.decision, ver.id),
-          env.DB.prepare(`INSERT INTO game_reviews (id, game_id, version_id, reviewer_id, decision, feedback_note, checklist_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, '{}', ?)`).bind(uid(), ver.game_id, ver.id, u.id, b.decision, String(b.note || ''), ts),
-          b.decision === 'approved'
-            ? env.DB.prepare(`UPDATE games SET status = 'live', active_version_id = ?, updated_at = ? WHERE id = ?`).bind(ver.id, ts, ver.game_id)
-            : env.DB.prepare(`UPDATE games SET status = ?, updated_at = ? WHERE id = ?`).bind(b.decision, ts, ver.game_id)
-        ]);
+          env.DB.prepare(`INSERT INTO game_reviews (id, game_id, version_id, reviewer_id, decision, feedback_note, checklist_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, '{}', ?)`).bind(uid(), ver.game_id, ver.id, u.id, b.decision, note, ts)
+        ];
+        if (b.decision === 'approved') {
+          stmts.push(env.DB.prepare(`UPDATE games SET status = 'live', active_version_id = ?, updated_at = ? WHERE id = ?`).bind(ver.id, ts, ver.game_id));
+        } else if (ver.game_status !== 'live') {
+          stmts.push(env.DB.prepare(`UPDATE games SET status = ?, updated_at = ? WHERE id = ?`).bind(b.decision, ts, ver.game_id));
+        }
+        await env.DB.batch(stmts);
         await invalidateCatalogCache(env);
+        const lbl = b.decision === 'approved' ? 'تمت الموافقة ونشر' : (b.decision === 'changes_requested' ? 'مطلوب تعديل في' : 'تم رفض');
+        await notifyUser(env, ver.developer_id, 'review', `${lbl}: ${ver.title_ar} (${ver.version_tag})`, note || 'تحقق من استوديو المطورين للتفاصيل.', '/dev');
         await logAudit(env, u.id, `review_${b.decision}`, 'game_version', ver.id, { gameId: ver.game_id });
         return json({ ok: true });
       }
 
+      // USERS MANAGER
+      if (path === '/api/admin/users' && method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim();
+        const stmt = q
+          ? env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users WHERE email LIKE ? OR display_name LIKE ? ORDER BY created_at DESC LIMIT 60`).bind(`%${q}%`, `%${q}%`)
+          : env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users ORDER BY created_at DESC LIMIT 60`);
+        const { results } = await stmt.all();
+        return json({ users: results || [] });
+      }
+      const admUserM = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+      if (admUserM && method === 'PUT') {
+        const target = await env.DB.prepare('SELECT id, email, role FROM users WHERE id = ?').bind(admUserM[1]).first();
+        if (!target) return err('not_found', 'المستخدم غير موجود', 404);
+        if (isAdminEmail(target.email, env)) return err('forbidden', 'لا يمكن تعديل حساب المدير الرئيسي', 403);
+        const b = await readJson(req);
+        if (b?.role && ['player', 'dev'].includes(b.role)) {
+          await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(b.role, target.id).run();
+          if (b.role === 'dev') await unlockAchievement(env, target.id, 'creator');
+        }
+        if (typeof b?.isSuspended === 'boolean') {
+          await env.DB.prepare('UPDATE users SET is_suspended = ? WHERE id = ?').bind(b.isSuspended ? 1 : 0, target.id).run();
+          if (b.isSuspended) await env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(target.id).run();
+        }
+        await logAudit(env, u.id, 'user_update', 'user', target.id, b || {});
+        return json({ ok: true });
+      }
+
+      // LIVE GAMES MANAGER
+      if (path === '/api/admin/games' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT g.id, g.slug, g.title_ar, g.category, g.status, g.plays_count, g.max_score_per_sec, g.thumbnail_url, u.display_name AS developer_name,
+           (SELECT COUNT(*) FROM game_error_logs e WHERE e.game_id = g.id AND e.resolved = 0) AS open_errors
+           FROM games g LEFT JOIN users u ON u.id = g.developer_id ORDER BY g.plays_count DESC LIMIT 120`
+        ).all().catch(() => ({ results: [] }));
+        return json({ games: results || [] });
+      }
+      const admGameM = path.match(/^\/api\/admin\/games\/([^/]+)$/);
+      if (admGameM && method === 'PUT') {
+        const b = await readJson(req);
+        const g = await env.DB.prepare('SELECT id, developer_id, title_ar FROM games WHERE id = ?').bind(admGameM[1]).first();
+        if (!g) return err('not_found', 'اللعبة غير موجودة', 404);
+        if (b?.status && ['live', 'suspended', 'draft'].includes(b.status)) {
+          await env.DB.prepare('UPDATE games SET status = ?, updated_at = ? WHERE id = ?').bind(b.status, nowSec(), g.id).run();
+          await notifyUser(env, g.developer_id, 'game_status', `تحديث حالة اللعبة: ${g.title_ar}`, `الحالة الحالية: ${b.status === 'live' ? 'منشورة' : (b.status === 'suspended' ? 'موقوفة' : 'مسودة')}`, '/dev');
+        }
+        if (b?.maxScorePerSec !== undefined) {
+          const val = Math.max(10, Math.min(100000, Number(b.maxScorePerSec || 50)));
+          await env.DB.prepare('UPDATE games SET max_score_per_sec = ? WHERE id = ?').bind(val, g.id).run();
+        }
+        if (b?.featured === true) {
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('featured_game_id', g.id, nowSec()).run();
+        }
+        await invalidateCatalogCache(env);
+        await logAudit(env, u.id, 'game_admin_update', 'game', g.id, b || {});
+        return json({ ok: true });
+      }
+      if (admGameM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM games WHERE id = ?').bind(admGameM[1]).run();
+        await invalidateCatalogCache(env);
+        await logAudit(env, u.id, 'game_delete', 'game', admGameM[1], {});
+        return json({ ok: true });
+      }
+
+      // CHALLENGES MANAGER
+      if (path === '/api/admin/challenges' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM weekly_challenges ORDER BY created_at DESC LIMIT 30').all().catch(() => ({ results: [] }));
+        return json({ challenges: results || [] });
+      }
+      if (path === '/api/admin/challenges' && method === 'POST') {
+        const b = await readJson(req);
+        const title = String(b?.titleAr || '').trim().slice(0, 80);
+        if (!title) return err('invalid', 'أدخل عنوان التحدي', 400);
+        const allowedTypes = ['play_sessions', 'rate_games', 'submit_scores', 'favorites', 'chat_messages'];
+        const ctype = allowedTypes.includes(b?.challengeType) ? b.challengeType : 'play_sessions';
+        const ts = nowSec();
+        const days = Math.max(1, Math.min(90, Number(b?.durationDays || 7)));
+        const id = 'ch_' + uid().slice(0, 8);
+        await env.DB.prepare(
+          `INSERT INTO weekly_challenges (id, game_id, title_ar, description_ar, challenge_type, target_value, xp_reward, starts_at, ends_at, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+        ).bind(id, b?.gameId || null, title, String(b?.descriptionAr || '').slice(0, 260), ctype, Math.max(1, Number(b?.targetValue || 3)), Math.max(5, Number(b?.xpReward || 50)), ts, ts + days * 86400, ts).run();
+        return json({ ok: true, id }, 201);
+      }
+      const admChM = path.match(/^\/api\/admin\/challenges\/([^/]+)$/);
+      if (admChM && method === 'PUT') {
+        const b = await readJson(req);
+        await env.DB.prepare('UPDATE weekly_challenges SET is_active = ? WHERE id = ?').bind(b?.isActive ? 1 : 0, admChM[1]).run();
+        return json({ ok: true });
+      }
+      if (admChM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM weekly_challenges WHERE id = ?').bind(admChM[1]).run();
+        return json({ ok: true });
+      }
+
+      // NOTIFICATIONS BROADCAST
+      if (path === '/api/admin/notifications/broadcast' && method === 'POST') {
+        const b = await readJson(req);
+        const title = String(b?.title || '').trim().slice(0, 120);
+        if (!title) return err('invalid', 'أدخل عنوان الإشعار', 400);
+        const bodyTxt = String(b?.body || '').slice(0, 320);
+        const link = safeUrl(b?.link || '/home');
+        if (b?.userId) {
+          await notifyUser(env, String(b.userId), 'admin', title, bodyTxt, link);
+          return json({ ok: true, sent: 1 });
+        }
+        const { results } = await env.DB.prepare('SELECT id FROM users WHERE is_suspended = 0 LIMIT 500').all();
+        const ts = nowSec();
+        const stmts = (results || []).map((row) =>
+          env.DB.prepare(`INSERT INTO user_notifications (id, user_id, kind, title, body, link, is_read, created_at) VALUES (?, ?, 'admin', ?, ?, ?, 0, ?)`)
+            .bind(uid(), row.id, title, bodyTxt, link, ts)
+        );
+        if (stmts.length) await env.DB.batch(stmts);
+        return json({ ok: true, sent: stmts.length });
+      }
+
+      // DEVELOPER REQUESTS
       if (path === '/api/admin/developer-requests' && method === 'GET') {
         const { results } = await env.DB.prepare(
           `SELECT r.*, u.email, u.display_name FROM developer_requests r JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 50`
         ).all();
-        return json({ requests: results });
+        return json({ requests: results || [] });
       }
-
       const drm = path.match(/^\/api\/admin\/developer-requests\/([^/]+)$/);
       if (drm && method === 'PUT') {
         const b = await readJson(req);
         if (!['approved', 'rejected'].includes(b?.status)) return err('invalid', 'حالة غير صالحة', 400);
-        const r = await env.DB.prepare('SELECT user_id FROM developer_requests WHERE id = ?').bind(drm[1]).first();
+        const r = await env.DB.prepare('SELECT user_id, studio_name FROM developer_requests WHERE id = ?').bind(drm[1]).first();
         if (!r) return err('not_found', 'غير موجود', 404);
-        const stmts = [env.DB.prepare('UPDATE developer_requests SET status = ?, reviewed_at = ? WHERE id = ?').bind(b.status, nowSec(), drm[1])];
+        const note = String(b.note || '').slice(0, 300);
+        const stmts = [env.DB.prepare('UPDATE developer_requests SET status = ?, admin_note = ?, reviewed_at = ? WHERE id = ?').bind(b.status, note, nowSec(), drm[1])];
         if (b.status === 'approved') stmts.push(env.DB.prepare(`UPDATE users SET role = 'dev' WHERE id = ? AND role = 'player'`).bind(r.user_id));
         await env.DB.batch(stmts);
+        if (b.status === 'approved') await unlockAchievement(env, r.user_id, 'creator');
+        await notifyUser(env, r.user_id, 'dev_request', b.status === 'approved' ? 'مبروك! تم قبولك كمطور' : 'تحديث بخصوص طلب المطور', note || (b.status === 'approved' ? 'يمكنك الآن رفع ألعابك من استوديو المطورين.' : 'لم تتم الموافقة حالياً.'), b.status === 'approved' ? '/dev' : '/account');
         await logAudit(env, u.id, `dev_request_${b.status}`, 'developer_request', drm[1], {});
         return json({ ok: true });
       }
 
+      // CHAT MODERATION
+      if (path === '/api/admin/chat' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT m.id, m.room, m.message, m.created_at, u.display_name, u.email FROM chat_messages m JOIN users u ON u.id = m.user_id ORDER BY m.created_at DESC LIMIT 60`
+        ).all().catch(() => ({ results: [] }));
+        return json({ messages: results || [] });
+      }
       const cm = path.match(/^\/api\/admin\/chat\/([^/]+)$/);
       if (cm && method === 'DELETE') {
         await env.DB.prepare('DELETE FROM chat_messages WHERE id = ?').bind(cm[1]).run();
         return json({ ok: true });
       }
 
+      // PAYOUTS
       if (path === '/api/admin/payouts' && method === 'GET') {
-        const { results } = await env.DB.prepare(`SELECT p.*, u.display_name FROM payout_requests p JOIN users u ON u.id = p.developer_id ORDER BY p.created_at DESC LIMIT 50`).all();
-        return json({ payouts: results });
+        const { results } = await env.DB.prepare(`SELECT p.*, u.display_name, u.email FROM payout_requests p JOIN users u ON u.id = p.developer_id ORDER BY p.created_at DESC LIMIT 50`).all();
+        return json({ payouts: results || [] });
       }
       const pm = path.match(/^\/api\/admin\/payouts\/([^/]+)$/);
       if (pm && method === 'PUT') {
         const b = await readJson(req);
-        await env.DB.prepare('UPDATE payout_requests SET status = ?, updated_at = ? WHERE id = ?').bind(String(b?.status), nowSec(), pm[1]).run();
+        if (!['paid', 'rejected', 'pending'].includes(b?.status)) return err('invalid', 'حالة غير صالحة', 400);
+        const po = await env.DB.prepare('SELECT developer_id, amount_usd FROM payout_requests WHERE id = ?').bind(pm[1]).first();
+        if (!po) return err('not_found', 'غير موجود', 404);
+        const note = String(b.note || '').slice(0, 300);
+        await env.DB.prepare('UPDATE payout_requests SET status = ?, note = ?, updated_at = ? WHERE id = ?').bind(b.status, note, nowSec(), pm[1]).run();
+        await notifyUser(env, po.developer_id, 'payout', b.status === 'paid' ? 'تم تحويل أرباحك!' : 'تحديث بخصوص طلب السحب', `مبلغ $${po.amount_usd} — ${note || b.status}`, '/dev');
+        await logAudit(env, u.id, `payout_${b.status}`, 'payout_request', pm[1], { note });
         return json({ ok: true });
       }
 
+      // SETTINGS
       if (path === '/api/admin/settings' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT key, value FROM platform_settings').all();
-        return json({ settings: Object.fromEntries(results.map((r) => [r.key, r.value])) });
+        return json({ settings: Object.fromEntries((results || []).map((r) => [r.key, r.value])) });
       }
       if (path === '/api/admin/settings' && method === 'PUT') {
         const b = await readJson(req); const ts = nowSec(); const stmts = [];
-        for (const k of ['ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode', 'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd', 'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id']) {
+        const allowedKeys = [
+          'ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode',
+          'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd',
+          'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id',
+          'ad_daily_cap_per_session', 'allow_public_registration'
+        ];
+        for (const k of allowedKeys) {
           if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
         }
         if (stmts.length) await env.DB.batch(stmts);
         await invalidateCatalogCache(env);
         return json({ ok: true });
       }
-      // V5.5: Workers AI Review & Content Moderation Assistant
+
+      // AI MODERATION
       if (path === '/api/admin/ai/moderate' && method === 'POST') {
         const b = await readJson(req);
         const text = String(b?.text || '').trim().slice(0, 600);
@@ -980,7 +1887,7 @@ self.addEventListener('fetch', (e) => {
         return json({ verdict: out.text });
       }
 
-            // V5.6: Admin Ad Manager (Custom Image/CTA Ads + Google AdSense/HTML Units)
+      // ADS MANAGER
       if (path === '/api/admin/ads' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM custom_ads ORDER BY created_at DESC LIMIT 50').all().catch(() => ({ results: [] }));
         return json({ ads: results || [] });
@@ -1000,14 +1907,13 @@ self.addEventListener('fetch', (e) => {
         const title = String(b?.title || '').trim().slice(0, 100);
         if (!title) return err('invalid', 'أدخل عنوان الإعلان', 400);
         const adType = b?.adType === 'adsense' ? 'adsense' : 'image';
-        const placement = ['all', 'interstitial', 'rewarded', 'banner_home', 'banner_play'].includes(b?.placement) ? b.placement : 'banner_home';
+        const placement = ALLOWED_AD_PLACEMENTS.has(b?.placement) ? b.placement : 'banner_home';
         const id = uid();
-        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS custom_ads (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT DEFAULT '', image_url TEXT DEFAULT '', cta_text TEXT DEFAULT 'زيارة الرابط', cta_url TEXT DEFAULT '', ad_type TEXT NOT NULL DEFAULT 'image', placement TEXT NOT NULL DEFAULT 'banner_home', html_code TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`).run().catch(() => {});
         await env.DB.prepare(
           `INSERT INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`
         ).bind(
-          id, title, String(b?.description || '').slice(0, 260), String(b?.imageUrl || '').slice(0, 400),
-          String(b?.ctaText || 'زيارة الرابط').slice(0, 40), String(b?.ctaUrl || '').slice(0, 400),
+          id, title, String(b?.description || '').slice(0, 260), safeUrl(b?.imageUrl),
+          String(b?.ctaText || 'زيارة الرابط').slice(0, 40), safeUrl(b?.ctaUrl),
           adType, placement, String(b?.htmlCode || '').slice(0, 4000), nowSec()
         ).run();
         await logAudit(env, u.id, 'ad_create', 'custom_ad', id, { title, adType, placement });
@@ -1016,8 +1922,7 @@ self.addEventListener('fetch', (e) => {
       const adIdM = path.match(/^\/api\/admin\/ads\/([^/]+)$/);
       if (adIdM && method === 'PUT') {
         const b = await readJson(req);
-        const active = b?.isActive ? 1 : 0;
-        await env.DB.prepare('UPDATE custom_ads SET is_active = ? WHERE id = ?').bind(active, adIdM[1]).run();
+        await env.DB.prepare('UPDATE custom_ads SET is_active = ? WHERE id = ?').bind(b?.isActive ? 1 : 0, adIdM[1]).run();
         return json({ ok: true });
       }
       if (adIdM && method === 'DELETE') {
@@ -1025,7 +1930,7 @@ self.addEventListener('fetch', (e) => {
         return json({ ok: true });
       }
 
-            // V5: Admin Game Reports Queue
+      // REPORTS
       if (path === '/api/admin/reports' && method === 'GET') {
         const { results } = await env.DB.prepare(
           `SELECT r.*, g.title_ar FROM game_reports r LEFT JOIN games g ON g.id = r.game_id ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`
@@ -1040,51 +1945,45 @@ self.addEventListener('fetch', (e) => {
         return json({ ok: true });
       }
 
-      // V5: Admin One-Click Games List for Spotlight Manager
-      if (path === '/api/admin/games' && method === 'GET') {
-        const { results } = await env.DB.prepare(`SELECT id, title_ar, status, plays_count FROM games ORDER BY plays_count DESC LIMIT 100`).all().catch(() => ({ results: [] }));
-        return json({ games: results || [] });
-      }
-
-      // V5: Admin One-Click JSON Backup Export
+      // BACKUP EXPORT (excludes passwords/session tokens!)
       if (path === '/api/admin/backup' && method === 'GET') {
-        const [games, users, devReqs, payouts, settings, reports] = await Promise.all([
+        const [games, users, devReqs, payouts, settings, reports, challenges, scores] = await Promise.all([
           env.DB.prepare('SELECT id, slug, title_ar, category, status, plays_count, developer_id, created_at FROM games').all().catch(() => ({ results: [] })),
-          env.DB.prepare('SELECT id, email, display_name, role, xp, created_at FROM users').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users').all().catch(() => ({ results: [] })),
           env.DB.prepare('SELECT * FROM developer_requests').all().catch(() => ({ results: [] })),
           env.DB.prepare('SELECT * FROM payout_requests').all().catch(() => ({ results: [] })),
           env.DB.prepare('SELECT * FROM platform_settings').all().catch(() => ({ results: [] })),
-          env.DB.prepare('SELECT * FROM game_reports').all().catch(() => ({ results: [] }))
+          env.DB.prepare('SELECT * FROM game_reports').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM weekly_challenges').all().catch(() => ({ results: [] })),
+          env.DB.prepare('SELECT * FROM game_best_scores LIMIT 500').all().catch(() => ({ results: [] }))
         ]);
         return new Response(JSON.stringify({
           exportedAt: new Date().toISOString(),
+          version: 'v6',
           games: games.results || [],
           users: users.results || [],
           developer_requests: devReqs.results || [],
           payout_requests: payouts.results || [],
           platform_settings: settings.results || [],
-          game_reports: reports.results || []
+          game_reports: reports.results || [],
+          weekly_challenges: challenges.results || [],
+          game_best_scores: scores.results || []
         }, null, 2), {
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Content-Disposition': 'attachment; filename="elkafi-games-backup.json"',
+            'Content-Disposition': 'attachment; filename="elkafi-games-v6-backup.json"',
             'Cache-Control': 'no-store'
           }
         });
       }
 
       if (path === '/api/admin/audit' && method === 'GET') {
-        const { results } = await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 30').all();
-        return json({ logs: results });
+        const { results } = await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 40').all().catch(() => ({ results: [] }));
+        return json({ logs: results || [] });
       }
     }
 
-    // PAGE ROUTES (Admin returns silent 404 to everyone except ADMIN_EMAIL!)
-    if (path === '/' || path === '/home') return html(renderHomePage());
-    if (path === '/chat') return html(renderChatPage());
-    if (path === '/account' || path === '/login') return html(renderAccountPage());
-    if (path === '/play') return html(renderPlayPage());
-    if (path === '/dev') return html(renderDevPage());
+    // PAGE ROUTES
     if (path === '/admin') {
       const u = await getSessionUser(req, env);
       if (!u || u.role !== 'admin' || !isAdminEmail(u.email, env)) {
@@ -1093,18 +1992,73 @@ self.addEventListener('fetch', (e) => {
       return html(renderAdminPage());
     }
 
+    // Enforce real maintenance mode for non-admin public routes
+    if ((path === '/' || path === '/home' || path === '/play' || path === '/chat') && await isMaintenanceOn(env)) {
+      const u = await getSessionUser(req, env);
+      if (!u || !isAdminEmail(u.email, env)) {
+        return html(renderMaintenancePage(), 503);
+      }
+    }
+
+    // Dynamic OG/SEO metadata on /play?game=<id> and clean /g/<slug> redirect
+    const shortGameM = path.match(/^\/g\/([^/]+)$/);
+    if (shortGameM) {
+      return Response.redirect(`${portalOrigin}/play?game=${encodeURIComponent(shortGameM[1])}`, 302);
+    }
+
+    if (path === '/play') {
+      const gid = url.searchParams.get('game');
+      let ogMeta = {};
+      if (gid) {
+        const g = await env.DB.prepare(
+          `SELECT id, title_ar, description_ar, category, thumbnail_url, plays_count
+           FROM games WHERE (id = ? OR slug = ?) AND status = 'live' LIMIT 1`
+        ).bind(gid, gid).first().catch(() => null);
+        if (g) {
+          const thumb = g.thumbnail_url ? (g.thumbnail_url.startsWith('http') ? g.thumbnail_url : `${portalOrigin}${g.thumbnail_url}`) : '';
+          const desc = (g.description_ar || `العب ${g.title_ar} الآن مجاناً وفوراً على الكافي للألعاب.`).slice(0, 180);
+          ogMeta = {
+            title: g.title_ar,
+            ogTitle: `${g.title_ar} — الكافي للألعاب`,
+            ogDescription: desc,
+            ogImage: thumb,
+            jsonLd: JSON.stringify({
+              '@context': 'https://schema.org',
+              '@type': 'VideoGame',
+              name: g.title_ar,
+              description: desc,
+              genre: g.category || 'arcade',
+              playMode: 'SinglePlayer',
+              applicationCategory: 'Game',
+              operatingSystem: 'Any',
+              url: `${portalOrigin}/play?game=${encodeURIComponent(g.id)}`,
+              image: thumb || undefined
+            }).replace(/</g, '\\u003c')
+          };
+        }
+      }
+      return html(renderPlayPage(ogMeta, env.PLAY_ORIGIN || 'https://play.elkafi.app'));
+    }
+
+    if (path === '/' || path === '/home') return html(renderHomePage());
+    if (path === '/chat') return html(renderChatPage());
+    if (path === '/account' || path === '/login') return html(renderAccountPage());
+    if (path === '/dev') return html(renderDevPage());
+
     return new Response('Not found', { status: 404 });
   },
 
-  // Cloudflare Cron Trigger: daily cleanup to keep D1 & KV inside Free Tier limits
+  // Daily cron cleanup keeps D1 & KV lean within Cloudflare Free Tier limits
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       const ts = nowSec();
       try {
         await env.DB.batch([
           env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at < ?').bind(ts),
-          env.DB.prepare('DELETE FROM game_errors WHERE created_at < ?').bind(ts - 14 * 86400),
-          env.DB.prepare('DELETE FROM chat_messages WHERE created_at < ?').bind(ts - 30 * 86400)
+          env.DB.prepare('DELETE FROM rate_limits WHERE reset_at < ?').bind(ts),
+          env.DB.prepare('DELETE FROM game_error_logs WHERE last_seen_at < ? AND resolved = 1').bind(ts - 14 * 86400),
+          env.DB.prepare('DELETE FROM chat_messages WHERE created_at < ?').bind(ts - 30 * 86400),
+          env.DB.prepare('DELETE FROM user_notifications WHERE created_at < ? AND is_read = 1').bind(ts - 30 * 86400)
         ]);
       } catch (_) {}
       await invalidateCatalogCache(env);
