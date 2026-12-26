@@ -67,10 +67,21 @@ export function renderAccountPage() {
 
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
+        <button class="tab-btn" type="button" data-tab="notifs">الإشعارات</button>
         <button class="tab-btn" type="button" data-tab="challenges">التحديات</button>
         <button class="tab-btn" type="button" data-tab="saves">الحفظ السحابي</button>
-        <button class="tab-btn" type="button" data-tab="settings">الإعدادات والأمان</button>
+        <button class="tab-btn" type="button" data-tab="settings">الإعدادات</button>
       </div>
+
+      <section class="tab-panel" id="tab-notifs">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <strong style="font-size:15px;">الإشعارات</strong>
+            <button class="btn btn-soft btn-xs" type="button" id="accNotifReadBtn">تحديد الكل كمقروء</button>
+          </div>
+          <div id="accNotifsList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">لا توجد إشعارات بعد</div></div>
+        </div>
+      </section>
 
       <section class="tab-panel active" id="tab-overview">
         <div class="card" style="margin-bottom:12px;">
@@ -249,6 +260,24 @@ export function renderAccountPage() {
             (dr.admin_note ? '<div style="margin-top:4px;color:var(--muted);">ملاحظة الإدارة: ' + window.ekgEsc(dr.admin_note) + '</div>' : '');
         }
       }).catch(() => {});
+
+      async function loadAccNotifs() {
+        try {
+          const d = await window.ekgApi('/api/notifications');
+          const list = d.notifications || [];
+          $('accNotifsList').innerHTML = list.length ? list.map((n) =>
+            '<a href="' + window.ekgSafeHref(n.link || '/home') + '" style="display:block;text-decoration:none;color:inherit;padding:10px 12px;border-radius:12px;background:' + (n.is_read ? 'var(--surface-2)' : 'var(--accent-soft)') + ';border:1px solid ' + (n.is_read ? 'var(--border)' : 'var(--border-strong)') + ';">' +
+            '<div class="row" style="justify-content:space-between;"><strong style="font-size:13px;">' + window.ekgEsc(n.title) + '</strong><span style="font-size:11px;color:var(--muted);">' + window.ekgTimeAgo(n.created_at) + '</span></div>' +
+            (n.body ? '<div style="font-size:12px;color:var(--muted);margin-top:2px;">' + window.ekgEsc(n.body) + '</div>' : '') + '</a>'
+          ).join('') : '<div class="empty">لا توجد إشعارات بعد</div>';
+          if (d.unread === 0) document.querySelectorAll('[data-acc-link]').forEach((el) => el.classList.remove('has-unread'));
+        } catch {}
+      }
+      $('accNotifReadBtn').addEventListener('click', async () => {
+        await window.ekgApi('/api/notifications/read', { method: 'POST', body: {} }).catch(() => {});
+        loadAccNotifs();
+      });
+      loadAccNotifs();
 
       async function loadAccChallenges() {
         try {
