@@ -139,6 +139,13 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
 
     <section class="tab-panel" id="tab-lb">
       <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <strong style="font-size:13.5px;">لوحة الصدارة</strong>
+          <div class="row" style="gap:5px;">
+            <button class="btn btn-primary btn-xs" type="button" id="lbPeriodAll">الكل</button>
+            <button class="btn btn-soft btn-xs" type="button" id="lbPeriodWeek">هذا الأسبوع</button>
+          </div>
+        </div>
         <div id="myRankBanner" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:11px;background:var(--accent-soft);font-size:13px;font-weight:800;"></div>
         <div id="lbList" style="display:flex;flex-direction:column;gap:7px;"><div class="empty">لا توجد نتائج مسجلة بعد</div></div>
       </div>
@@ -248,6 +255,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
         try {
           const s = await window.ekgApi('/api/games/' + encodeURIComponent(rawGid) + '/session', { method: 'POST' });
           gid = s.gameId || rawGid; gameInfo = s.game || null; iframeUrl = s.iframeUrl; sessionId = s.sessionId || ''; gameTitle = s.titleAr || 'اللعبة';
+          sessionStartedAt = Date.now();
           $('gameTitle').textContent = gameTitle; document.title = gameTitle + ' — الكافي للألعاب';
           renderGameMeta(gameInfo);
           frameEl.src = iframeUrl;
@@ -422,16 +430,44 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
         } catch {}
       }
 
+      let lbPeriod = 'all', sessionStartedAt = 0;
+      function sendSessionBeat() {
+        if (!sessionId || !gid || !sessionStartedAt) return;
+        const dur = Math.max(1, Math.round((Date.now() - sessionStartedAt) / 1000));
+        const url = '/api/games/' + encodeURIComponent(gid) + '/session/' + encodeURIComponent(sessionId) + '/heartbeat';
+        const body = JSON.stringify({ durationSec: dur });
+        try {
+          if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
+          else fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+        } catch {}
+      }
+      window.addEventListener('pagehide', sendSessionBeat);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendSessionBeat(); });
+      setInterval(() => { if (document.visibilityState === 'visible') sendSessionBeat(); }, 45000);
+
       async function loadLeaderboard() {
         try {
-          const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard');
+          const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard?period=' + lbPeriod);
           const list = d.scores || [], me = window.ekgUser;
-          if (d.myEntry) { $('myRankBanner').style.display = 'block'; $('myRankBanner').textContent = 'ترتيبك: #' + d.myEntry.rank + ' • ' + Number(d.myEntry.score).toLocaleString(); }
-          if (!list.length) { $('lbList').innerHTML = '<div class="empty">كن أول من يسجل نتيجة!</div>'; return; }
+          if (d.myEntry) { $('myRankBanner').style.display = 'block'; $('myRankBanner').textContent = (lbPeriod === 'week' ? 'ترتيبك هذا الأسبوع: #' : 'ترتيبك: #') + d.myEntry.rank + ' • ' + Number(d.myEntry.score).toLocaleString(); }
+          else { $('myRankBanner').style.display = 'none'; }
+          if (!list.length) { $('lbList').innerHTML = '<div class="empty">' + (lbPeriod === 'week' ? 'لا توجد نتائج هذا الأسبوع بعد' : 'كن أول من يسجل نتيجة!') + '</div>'; return; }
           const m = ['🥇', '🥈', '🥉'];
           $('lbList').innerHTML = list.map((r, i) => '<div class="lb-row ' + (me && r.user_id === me.id ? 'me' : '') + '"><div class="row"><strong>' + (m[i] || (i + 1)) + '</strong><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a></div><strong style="color:var(--accent);">' + Number(r.score || 0).toLocaleString() + '</strong></div>').join('');
         } catch {}
       }
+      $('lbPeriodAll').addEventListener('click', () => {
+        lbPeriod = 'all';
+        $('lbPeriodAll').className = 'btn btn-primary btn-xs';
+        $('lbPeriodWeek').className = 'btn btn-soft btn-xs';
+        loadLeaderboard();
+      });
+      $('lbPeriodWeek').addEventListener('click', () => {
+        lbPeriod = 'week';
+        $('lbPeriodWeek').className = 'btn btn-primary btn-xs';
+        $('lbPeriodAll').className = 'btn btn-soft btn-xs';
+        loadLeaderboard();
+      });
 
       async function loadRatings() {
         try {
@@ -439,17 +475,33 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           const list = d.ratings || [], me = window.ekgUser;
           const canReply = me && (me.isAdmin || (gameInfo && me.role === 'dev'));
           if (!list.length) { $('ratingsList').innerHTML = '<div class="empty">لا توجد تقييمات بعد</div>'; return; }
-          $('ratingsList').innerHTML = list.map((r) =>
-            '<div style="background:var(--surface-2);border-radius:11px;padding:10px 12px;">' +
-            '<div class="row" style="justify-content:space-between;"><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;font-size:13px;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a><span style="color:var(--accent);font-size:12px;">' + '★'.repeat(r.stars || 5) + '</span></div>' +
-            (r.comment ? '<div style="font-size:12.5px;color:var(--muted);margin-top:3px;">' + window.ekgEsc(r.comment) + '</div>' : '') +
-            (r.reply_text ? '<div style="margin-top:7px;padding:7px 10px;border-radius:9px;background:var(--accent-soft);border-right:3px solid var(--accent);font-size:12px;"><strong style="color:var(--accent);">رد المطور:</strong> ' + window.ekgEsc(r.reply_text) + '</div>' : '') +
-            (canReply ? '<button class="btn btn-soft btn-xs" style="margin-top:6px;" type="button" data-reply-user="' + window.ekgEsc(r.user_id) + '" data-reply-stars="' + (r.stars || 5) + '" data-reply-comment="' + window.ekgEsc(r.comment || '') + '">رد رسمي</button>' : '') +
-            '</div>'
-          ).join('');
+          $('ratingsList').innerHTML = list.map((r) => {
+            const canDel = me && (me.id === r.user_id || me.isAdmin);
+            return '<div style="background:var(--surface-2);border-radius:11px;padding:10px 12px;">' +
+              '<div class="row" style="justify-content:space-between;"><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;font-size:13px;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a><span style="color:var(--accent);font-size:12px;">' + '★'.repeat(r.stars || 5) + '</span></div>' +
+              (r.comment ? '<div style="font-size:12.5px;color:var(--muted);margin-top:3px;">' + window.ekgEsc(r.comment) + '</div>' : '') +
+              (r.reply_text ? '<div style="margin-top:7px;padding:7px 10px;border-radius:9px;background:var(--accent-soft);border-right:3px solid var(--accent);font-size:12px;"><strong style="color:var(--accent);">رد المطور:</strong> ' + window.ekgEsc(r.reply_text) + '</div>' : '') +
+              ((canReply || canDel) ? '<div class="row" style="gap:6px;margin-top:6px;">' +
+                (canReply ? '<button class="btn btn-soft btn-xs" type="button" data-reply-user="' + window.ekgEsc(r.user_id) + '">رد رسمي</button>' : '') +
+                (canDel ? '<button class="btn btn-danger btn-xs" type="button" data-del-rate="' + window.ekgEsc(r.user_id) + '">حذف</button>' : '') +
+                '</div>' : '') +
+              '</div>';
+          }).join('');
         } catch {}
       }
       $('ratingsList').addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('[data-del-rate]');
+        if (delBtn) {
+          if (!confirm('حذف هذا التقييم؟')) return;
+          try {
+            const target = delBtn.dataset.delRate;
+            const me = window.ekgUser;
+            const qs = (me && me.isAdmin && target !== me.id) ? ('?userId=' + encodeURIComponent(target)) : '';
+            await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/ratings' + qs, { method: 'DELETE' });
+            window.ekgToast('تم حذف التقييم'); loadRatings();
+          } catch (err) { window.ekgToast(err.message); }
+          return;
+        }
         const b = e.target.closest('[data-reply-user]');
         if (!b) return;
         const txt = prompt('اكتب رد المطور الرسمي على هذا التقييم:', '');

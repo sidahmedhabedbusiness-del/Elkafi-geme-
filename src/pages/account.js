@@ -167,6 +167,10 @@ export function renderAccountPage() {
               <div id="sessionsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;margin-bottom:10px;"></div>
               <a class="btn btn-soft btn-xs" href="/api/account/export" target="_blank" rel="noopener">تصدير بياناتي (JSON)</a>
             </div>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+              <strong style="display:block;font-size:13.5px;margin-bottom:6px;">إشعارات تلجرام الشخصية</strong>
+              <div id="tgLinkBox" style="font-size:12.5px;color:var(--muted);">جاري التحقق...</div>
+            </div>
           </div>
 
           <div class="card">
@@ -323,6 +327,47 @@ export function renderAccountPage() {
         } catch (err) { window.ekgToast(err.message); }
       });
       loadCheckin();
+
+      // V8: Personal Telegram Account Linking
+      async function loadTelegramLink() {
+        const box = $('tgLinkBox');
+        if (!box) return;
+        try {
+          const d = await window.ekgApi('/api/account/telegram-link');
+          if (!d.configured) {
+            box.textContent = 'بوت تلجرام غير مُفعّل حالياً من الإدارة.';
+            return;
+          }
+          if (d.linked) {
+            box.innerHTML = '<div class="row" style="justify-content:space-between;"><span>✅ مربوط' + (d.username ? ' (@' + window.ekgEsc(d.username) + ')' : '') + ' — تصلك الإشعارات هنا</span><button class="btn btn-danger btn-xs" type="button" id="tgUnlinkBtn">إلغاء الربط</button></div>';
+            $('tgUnlinkBtn').addEventListener('click', async () => {
+              await window.ekgApi('/api/account/telegram-link', { method: 'DELETE' }).catch(() => {});
+              window.ekgToast('تم إلغاء ربط تلجرام'); loadTelegramLink();
+            });
+          } else {
+            box.innerHTML = '<div style="margin-bottom:8px;">اربط حسابك لتصلك إشعارات البطولات والردود وتتابع ترتيبك عبر البوت.</div>' +
+              '<button class="btn btn-primary btn-xs" type="button" id="tgGenCodeBtn">ربط حساب تلجرام</button>' +
+              '<div id="tgCodeArea" style="margin-top:8px;"></div>';
+            $('tgGenCodeBtn').addEventListener('click', async () => {
+              try {
+                const r = await window.ekgApi('/api/account/telegram-link', { method: 'POST' });
+                const cmd = '/link ' + r.code;
+                const botHtml = r.botUsername ? (' <a href="https://t.me/' + encodeURIComponent(r.botUsername) + '" target="_blank" rel="noopener" style="color:var(--accent);font-weight:800;">@' + window.ekgEsc(r.botUsername) + '</a>') : '';
+                $('tgCodeArea').innerHTML =
+                  '<div style="padding:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border-strong);">' +
+                  '<div style="margin-bottom:6px;">أرسل هذا الأمر إلى البوت' + botHtml + ' (صالح 10 دقائق):</div>' +
+                  '<div class="row" style="justify-content:space-between;"><code style="font-size:15px;font-weight:900;color:var(--accent);" dir="ltr">' + window.ekgEsc(cmd) + '</code>' +
+                  '<button class="btn btn-soft btn-xs" type="button" id="tgCopyCmdBtn">نسخ</button></div></div>';
+                $('tgCopyCmdBtn').addEventListener('click', async () => {
+                  if (navigator.clipboard) await navigator.clipboard.writeText(cmd).catch(() => {});
+                  window.ekgToast('تم نسخ أمر الربط');
+                });
+              } catch (err) { window.ekgToast(err.message); }
+            });
+          }
+        } catch { box.textContent = 'تعذر التحقق من حالة تلجرام.'; }
+      }
+      loadTelegramLink();
 
       // V7: Active Tournaments & Social Follows
       async function loadAccTournaments() {

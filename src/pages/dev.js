@@ -696,12 +696,15 @@ export function renderDevPage() {
           return '<rect x="' + (xPos + 0.6) + '%" y="' + (100 - h) + '" width="' + Math.max(2, (88 / Math.max(1, daily.length))) + '%" height="' + h + '" rx="4" fill="#d4a853"><title>' + x.day + ': ' + x.plays + ' جلسة</title></rect>';
         }).join('');
         const devHtml = (d.devices || []).map((dv) => '<span class="badge">' + (dv.device_type === 'mobile' ? '📱 هاتف' : '💻 كمبيوتر') + ': ' + dv.c + '</span>').join('');
+        const avgSec = Number(d.avgSessionSec || 0);
+        const avgFmt = avgSec >= 60 ? (Math.floor(avgSec / 60) + 'د ' + (avgSec % 60) + 'ث') : (avgSec ? (avgSec + 'ث') : '—');
         $('anaBody').innerHTML =
           '<div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);">' +
           '<div class="kpi"><div class="kpi-val">' + (d.game.plays_count || 0) + '</div><div class="kpi-lbl">إجمالي الجلسات</div></div>' +
+          '<div class="kpi"><div class="kpi-val">' + avgFmt + '</div><div class="kpi-lbl">متوسط مدة اللعب</div></div>' +
           '<div class="kpi"><div class="kpi-val">' + (d.rankedPlayers || 0) + '</div><div class="kpi-lbl">لاعبون في الصدارة</div></div>' +
           '<div class="kpi"><div class="kpi-val">' + (d.avgRating ? d.avgRating.toFixed(1) : '—') + '</div><div class="kpi-lbl">التقييم (' + (d.ratingsCount || 0) + ')</div></div>' +
-          '<div class="kpi"><div class="kpi-val" style="color:' + (d.openErrors ? 'var(--danger)' : 'var(--ok)') + ';">' + (d.openErrors || 0) + '</div><div class="kpi-lbl">أخطاء مفتوحة</div></div></div>' +
+          '<div class="kpi" style="grid-column:span 2;"><div class="kpi-val" style="color:' + (d.openErrors ? 'var(--danger)' : 'var(--ok)') + ';">' + (d.openErrors || 0) + '</div><div class="kpi-lbl">أخطاء مفتوحة</div></div></div>' +
           '<div class="card" style="padding:12px;margin-bottom:10px;"><strong style="font-size:13px;">الجلسات خلال آخر 14 يوماً</strong>' +
           (daily.length ? '<svg viewBox="0 0 100 105" preserveAspectRatio="none" style="width:100%;height:120px;margin-top:8px;">' + bars + '</svg>' : '<div class="empty">لا توجد بيانات يومية بعد</div>') +
           '</div><div class="row">' + (devHtml || '<span class="badge">لا توجد بيانات أجهزة بعد</span>') + '</div>';

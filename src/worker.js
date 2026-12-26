@@ -128,7 +128,9 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS rating_replies (game_id TEXT NOT NULL, rating_user_id TEXT NOT NULL, replier_id TEXT NOT NULL, reply_text TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (game_id, rating_user_id))`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS daily_checkins (user_id TEXT NOT NULL, day TEXT NOT NULL, streak_day INTEGER NOT NULL DEFAULT 1, xp_awarded INTEGER NOT NULL DEFAULT 10, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, day))`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_achievements (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, code TEXT NOT NULL, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', icon TEXT NOT NULL DEFAULT '🏅', xp_reward INTEGER NOT NULL DEFAULT 20, created_at INTEGER NOT NULL, UNIQUE(game_id, code))`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_game_achievements (user_id TEXT NOT NULL, game_id TEXT NOT NULL, code TEXT NOT NULL, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, game_id, code))`)
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_game_achievements (user_id TEXT NOT NULL, game_id TEXT NOT NULL, code TEXT NOT NULL, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, game_id, code))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_links (user_id TEXT PRIMARY KEY, chat_id TEXT UNIQUE NOT NULL, username TEXT NOT NULL DEFAULT '', linked_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`)
     ]);
     v6SchemaReady = true;
   } catch (_) {}
@@ -398,9 +400,26 @@ async function logAudit(env, actorId, action, targetType, targetId, details = {}
 
 async function notifyUser(env, userId, kind, title, body = '', link = '') {
   if (!userId || !title) return;
+  const cleanTitle = String(title).slice(0, 120);
+  const cleanBody = String(body || '').slice(0, 360);
+  const cleanLink = safeUrl(link);
   await env.DB.prepare(
     `INSERT INTO user_notifications (id, user_id, kind, title, body, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`
-  ).bind(uid(), userId, kind, String(title).slice(0, 120), String(body || '').slice(0, 360), safeUrl(link), nowSec()).run().catch(() => {});
+  ).bind(uid(), userId, kind, cleanTitle, cleanBody, cleanLink, nowSec()).run().catch(() => {});
+  try {
+    const linkRow = await env.DB.prepare('SELECT chat_id FROM telegram_links WHERE user_id = ?').bind(userId).first().catch(() => null);
+    if (!linkRow || !linkRow.chat_id) return;
+    const token = await getSetting(env, 'telegram_bot_token', '');
+    if (!isValidTgToken(token)) return;
+    const portalOrigin = env.PORTAL_ORIGIN || 'https://games.elkafi.app';
+    const text = `🔔 <b>${escHtml(cleanTitle)}</b>` + (cleanBody ? `\n${escHtml(cleanBody)}` : '');
+    const fullUrl = cleanLink ? (cleanLink.startsWith('/') ? `${portalOrigin}${cleanLink}` : cleanLink) : '';
+    const payload = { chat_id: linkRow.chat_id, text, parse_mode: 'HTML' };
+    if (fullUrl && /^https:\/\//i.test(fullUrl)) {
+      payload.reply_markup = { inline_keyboard: [[{ text: 'فتح في الكافي للألعاب', url: fullUrl }]] };
+    }
+    await tgApi(token, 'sendMessage', payload);
+  } catch {}
 }
 
 async function bumpDailyStat(env, gameId, fields = {}) {
@@ -669,7 +688,7 @@ export default {
         if (cmd === '/start' || cmd === '/help' || cmd === '/مساعدة') {
           await tgApi(token, 'sendMessage', {
             chat_id: chatId,
-            text: `👋 <b>أهلاً بك في بوت الكافي للألعاب!</b>\n\nالأوامر المتاحة:\n• /tournaments — عرض البطولات النشطة\n• /top — أفضل اللاعبين في المنصة\n• /games — أشهر الألعاب المتاحة\n• /chatid — معرفة معرّف هذه المحادثة للربط في الإدارة`,
+            text: `👋 <b>أهلاً بك في بوت الكافي للألعاب!</b>\n\nالأوامر المتاحة:\n• /tournaments — عرض البطولات النشطة\n• /top — أفضل اللاعبين في المنصة\n• /games — أشهر الألعاب المتاحة\n• /link <code>رمز</code> — ربط حسابك لاستلام إشعاراتك الشخصية\n• /me — إحصائياتك وترتيبك في المنصة\n• /unlink — إلغاء ربط حسابك\n• /chatid — معرفة معرّف هذه المحادثة`,
             parse_mode: 'HTML',
             reply_markup: { inline_keyboard: [[{ text: '🎮 فتح منصة الكافي للألعاب', url: `${portalOrigin}/home` }]] }
           });
@@ -720,19 +739,77 @@ export default {
             parse_mode: 'HTML',
             reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined
           });
+        } else if (cmd === '/link' || cmd === '/ربط') {
+          const code = String(rawText.split(/\s+/)[1] || '').replace(/\D+/g, '');
+          if (!/^\d{6}$/.test(code)) {
+            await tgApi(token, 'sendMessage', {
+              chat_id: chatId,
+              text: 'أرسل رمز الربط المكوّن من 6 أرقام من صفحة حسابي → الإعدادات:\n<code>/link 123456</code>',
+              parse_mode: 'HTML'
+            });
+          } else {
+            const row = await env.DB.prepare('SELECT user_id, expires_at FROM telegram_link_codes WHERE code = ?').bind(code).first().catch(() => null);
+            if (!row || Number(row.expires_at) < ts) {
+              await tgApi(token, 'sendMessage', { chat_id: chatId, text: '❌ رمز الربط غير صحيح أو انتهت صلاحيته. ولّد رمزاً جديداً من حسابك.' });
+            } else {
+              const tgUser = String(msg?.from?.username || msg?.chat?.username || '').slice(0, 64);
+              const targetUser = await env.DB.prepare('SELECT display_name FROM users WHERE id = ?').bind(row.user_id).first().catch(() => null);
+              await env.DB.batch([
+                env.DB.prepare('DELETE FROM telegram_links WHERE user_id = ? OR chat_id = ?').bind(row.user_id, String(chatId)),
+                env.DB.prepare('INSERT INTO telegram_links (user_id, chat_id, username, linked_at) VALUES (?, ?, ?, ?)').bind(row.user_id, String(chatId), tgUser, ts),
+                env.DB.prepare('DELETE FROM telegram_link_codes WHERE user_id = ? OR code = ?').bind(row.user_id, code)
+              ]);
+              await tgApi(token, 'sendMessage', {
+                chat_id: chatId,
+                text: `✅ تم ربط حساب <b>${escHtml(targetUser?.display_name || 'لاعب')}</b> بنجاح!\nستصلك إشعارات المنصة والردود والبطولات هنا مباشرة. استخدم /me لعرض إحصائياتك.`,
+                parse_mode: 'HTML'
+              });
+            }
+          }
+        } else if (cmd === '/me' || cmd === '/حسابي') {
+          const linkRow = await env.DB.prepare('SELECT user_id FROM telegram_links WHERE chat_id = ?').bind(String(chatId)).first().catch(() => null);
+          if (!linkRow) {
+            await tgApi(token, 'sendMessage', {
+              chat_id: chatId,
+              text: 'حسابك غير مربوط بعد. افتح المنصة → حسابي → الإعدادات → ربط حساب تلجرام، ثم أرسل <code>/link الرمز</code>.',
+              parse_mode: 'HTML'
+            });
+          } else {
+            const p = await env.DB.prepare(
+              `SELECT u.id, u.display_name, u.xp, COALESCE(s.current_streak, 0) AS streak,
+               (SELECT COUNT(*) FROM user_achievements ua WHERE ua.user_id = u.id) AS achs
+               FROM users u LEFT JOIN user_streaks s ON s.user_id = u.id WHERE u.id = ?`
+            ).bind(linkRow.user_id).first().catch(() => null);
+            if (!p) {
+              await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'لم يُعثر على الحساب المرتبط.' });
+            } else {
+              const higher = await env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE is_suspended = 0 AND xp > ?').bind(Number(p.xp || 0)).first().catch(() => ({ c: 0 }));
+              const lvl = Math.floor(Math.sqrt(Number(p.xp || 0) / 25)) + 1;
+              const rank = (higher?.c || 0) + 1;
+              await tgApi(token, 'sendMessage', {
+                chat_id: chatId,
+                text: `👤 <b>${escHtml(p.display_name || 'لاعب')}</b>\n\n• الترتيب العام: <b>#${rank}</b>\n• المستوى: <b>${lvl}</b> (<code>${p.xp || 0}</code> XP)\n• السلسلة الحالية: <b>🔥 ${p.streak || 0}</b> يوم\n• الإنجازات: <b>🏅 ${p.achs || 0}</b>`,
+                parse_mode: 'HTML',
+                reply_markup: { inline_keyboard: [[{ text: '📄 عرض ملفي الشخصي', url: `${portalOrigin}/u/${encodeURIComponent(p.id)}` }]] }
+              });
+            }
+          }
+        } else if (cmd === '/unlink' || cmd === '/الغاء') {
+          await env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(String(chatId)).run().catch(() => {});
+          await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'تم إلغاء ربط حسابك بنجاح. يمكنك إعادة الربط في أي وقت من الإعدادات.' });
         }
         return json({ ok: true });
       }
       if (!checkCsrf(req, url, env)) return err('csrf_blocked', 'تم رفض الطلب لأسباب أمنية', 403);
     }
 
-    // MEDIA SERVERS
+    // MEDIA SERVERS (immutable UUID paths for mobile data savings)
     const adMediaMatch = path.match(/^\/media\/ads\/([^/]+)$/);
     if (adMediaMatch && method === 'GET') {
       const obj = await env.GAMES_BUCKET.get(`ads/${sanitizeRelativePath(adMediaMatch[1])}`);
       if (!obj) return new Response('Not found', { status: 404 });
       const ext = (adMediaMatch[1].split('.').pop() || 'webp').toLowerCase();
-      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/webp', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' } });
+      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/webp', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
     }
 
     const mediaMatch = path.match(/^\/media\/covers\/([^/]+)\/([^/]+)$/);
@@ -740,7 +817,7 @@ export default {
       const obj = await env.GAMES_BUCKET.get(`covers/${sanitizeRelativePath(mediaMatch[1])}/${sanitizeRelativePath(mediaMatch[2])}`);
       if (!obj) return new Response('Not found', { status: 404 });
       const ext = (mediaMatch[2].split('.').pop() || 'webp').toLowerCase();
-      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' } });
+      return new Response(obj.body, { headers: { 'Content-Type': MIME[ext] || 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
     }
 
     // OFFICIAL PLAY SDK v3.0
@@ -785,20 +862,31 @@ export default {
       }), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
 
-    // SERVICE WORKER v6
+    // SERVICE WORKER v8 (SWR for /media/ + Arabic offline fallback)
     if (path === '/sw.js' && method === 'GET') {
       const sw = `
-const SHELL = 'ekg-shell-v6';
+const SHELL = 'ekg-shell-v8';
+const MEDIA = 'ekg-media-v1';
 const OFFLINE = 'ekg-offline-v2';
+const OFFLINE_HTML = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>بدون اتصال — الكافي للألعاب</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#07090e;color:#f4f6f9;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}.box{max-width:340px;background:#111520;border:1px solid rgba(212,168,83,.25);border-radius:18px;padding:26px}h1{font-size:20px;margin:10px 0 8px;color:#d4a853}p{font-size:14px;color:#9aa6ba;line-height:1.6;margin:0 0 18px}button{background:#d4a853;color:#07090e;border:0;border-radius:12px;padding:11px 22px;font-weight:800;font-size:14px;cursor:pointer}</style></head><body><div class="box"><div style="font-size:40px">📡</div><h1>لا يوجد اتصال بالإنترنت</h1><p>تحقق من الشبكة وحاول مرة أخرى. الألعاب التي سبق فتحها قد تعمل من الذاكرة.</p><button onclick="location.reload()">إعادة المحاولة</button></div></body></html>';
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== OFFLINE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== MEDIA && k !== OFFLINE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const u = new URL(req.url);
   if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/admin')) return;
+  if (u.origin === self.location.origin && u.pathname.startsWith('/media/')) {
+    e.respondWith(
+      caches.open(MEDIA).then((c) => c.match(req).then((cached) => {
+        const net = fetch(req).then((res) => { if (res && res.ok) c.put(req, res.clone()); return res; }).catch(() => cached);
+        return cached || net;
+      }))
+    );
+    return;
+  }
   e.respondWith(
     fetch(req).then((res) => {
       if (res && res.ok && u.origin === self.location.origin) {
@@ -806,7 +894,14 @@ self.addEventListener('fetch', (e) => {
         caches.open(SHELL).then((c) => c.put(req, clone)).catch(() => {});
       }
       return res;
-    }).catch(() => caches.match(req).then((m) => m || caches.open(OFFLINE).then((c) => c.match(req))))
+    }).catch(() => caches.match(req).then((m) => {
+      if (m) return m;
+      return caches.open(OFFLINE).then((c) => c.match(req)).then((o) => {
+        if (o) return o;
+        if (req.mode === 'navigate') return new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        return new Response('', { status: 503 });
+      });
+    }))
   );
 });`;
       return new Response(sw.trim(), { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
@@ -834,7 +929,7 @@ self.addEventListener('fetch', (e) => {
 
     // HEALTH
     if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v6', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+      return json({ ok: true, service: 'elkafi-games-v8', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
     }
 
     // PUBLIC FEATURES & FLAGS
@@ -1122,6 +1217,55 @@ self.addEventListener('fetch', (e) => {
           'Cache-Control': 'no-store'
         }
       });
+    }
+
+    // V8: Personal Telegram Account Linking
+    if (path === '/api/account/telegram-link' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const [row, botUsername, token] = await Promise.all([
+        env.DB.prepare('SELECT username, linked_at FROM telegram_links WHERE user_id = ?').bind(u.id).first().catch(() => null),
+        getSetting(env, 'telegram_bot_username', ''),
+        getSetting(env, 'telegram_bot_token', '')
+      ]);
+      return json({
+        configured: isValidTgToken(token),
+        linked: Boolean(row),
+        username: row?.username || '',
+        linkedAt: row?.linked_at || null,
+        botUsername: botUsername || ''
+      });
+    }
+    if (path === '/api/account/telegram-link' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const rl = await rateLimit(env, `tglink:${u.id}`, 10, 600);
+      if (!rl.ok) return err('rate_limited', 'حاول مجدداً بعد قليل', 429);
+      const token = await getSetting(env, 'telegram_bot_token', '');
+      if (!isValidTgToken(token)) return err('not_configured', 'بوت تلجرام غير مُفعّل حالياً من الإدارة', 400);
+      let botUsername = await getSetting(env, 'telegram_bot_username', '');
+      if (!botUsername) {
+        const me = await tgApi(token, 'getMe', {});
+        if (me?.ok && me.result?.username) {
+          botUsername = me.result.username;
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('telegram_bot_username', botUsername, nowSec()).run().catch(() => {});
+        }
+      }
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      const code = String(100000 + (arr[0] % 900000));
+      const ts = nowSec();
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM telegram_link_codes WHERE user_id = ? OR expires_at < ?').bind(u.id, ts),
+        env.DB.prepare('INSERT OR REPLACE INTO telegram_link_codes (code, user_id, expires_at) VALUES (?, ?, ?)').bind(code, u.id, ts + 600)
+      ]);
+      return json({ ok: true, code, expiresInSec: 600, botUsername: botUsername || '' });
+    }
+    if (path === '/api/account/telegram-link' && method === 'DELETE') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      await env.DB.prepare('DELETE FROM telegram_links WHERE user_id = ?').bind(u.id).run().catch(() => {});
+      return json({ ok: true });
     }
 
     // V7: Social Follows & Friends Feed
@@ -1478,6 +1622,19 @@ self.addEventListener('fetch', (e) => {
       await evaluateUserAchievements(env, u.id);
       return json({ ok: true });
     }
+    if (rateM && method === 'DELETE') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const reqTarget = url.searchParams.get('userId') || '';
+      const targetUserId = (reqTarget && u.role === 'admin') ? reqTarget : u.id;
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM game_ratings WHERE game_id = ? AND user_id = ?').bind(rateM[1], targetUserId),
+        env.DB.prepare('DELETE FROM rating_replies WHERE game_id = ? AND rating_user_id = ?').bind(rateM[1], targetUserId),
+        env.DB.prepare('DELETE FROM rating_helpful_votes WHERE game_id = ? AND rating_user_id = ?').bind(rateM[1], targetUserId)
+      ]);
+      await invalidateCatalogCache(env);
+      return json({ ok: true });
+    }
 
     // V7: Per-Game Custom Achievements (PlaySDK v3.1)
     const gAchM = path.match(/^\/api\/games\/([^/]+)\/achievements$/);
@@ -1716,25 +1873,61 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true, best: false, score: ex.score });
     }
 
-    // GAME LEADERBOARD (reads game_best_scores + user's rank)
+    // V8: REAL SESSION DURATION HEARTBEAT (updates avg_session_sec)
+    const hbM = path.match(/^\/api\/games\/([^/]+)\/session\/([^/]+)\/heartbeat$/);
+    if (hbM && method === 'POST') {
+      let b = {};
+      try { b = await req.json(); } catch { try { b = JSON.parse(await req.text()); } catch {} }
+      const rawDur = Math.floor(Number(b?.durationSec || 0));
+      if (!Number.isFinite(rawDur) || rawDur < 1) return json({ ok: true, ignored: true });
+      const ps = await env.DB.prepare('SELECT id, game_id, started_at, ended_at FROM play_sessions WHERE id = ? AND game_id = ?').bind(hbM[2], hbM[1]).first().catch(() => null);
+      if (!ps) return err('not_found', 'الجلسة غير موجودة', 404);
+      const ts = nowSec();
+      const started = Number(ps.started_at || ts);
+      const safeDur = Math.min(7200, Math.max(1, Math.min(rawDur, Math.max(1, (ts - started) + 15))));
+      const nextEnded = Math.max(Number(ps.ended_at || 0), started + safeDur);
+      await env.DB.prepare('UPDATE play_sessions SET ended_at = ? WHERE id = ?').bind(nextEnded, ps.id).run();
+      const avgRow = await env.DB.prepare(
+        `SELECT AVG(ended_at - started_at) AS avg_sec FROM (
+           SELECT started_at, ended_at FROM play_sessions WHERE game_id = ? AND ended_at IS NOT NULL AND ended_at > started_at ORDER BY started_at DESC LIMIT 200
+         )`
+      ).bind(ps.game_id).first().catch(() => ({ avg_sec: 0 }));
+      const avgSec = Math.max(0, Math.round(Number(avgRow?.avg_sec || 0)));
+      await env.DB.prepare('UPDATE games SET avg_session_sec = ? WHERE id = ?').bind(avgSec, ps.game_id).run().catch(() => {});
+      return json({ ok: true, durationSec: safeDur, avgSessionSec: avgSec });
+    }
+
+    // GAME LEADERBOARD (reads game_best_scores + user's rank + week/all filter)
     const lm = path.match(/^\/api\/games\/([^/]+)\/leaderboard$/);
     if (lm && method === 'GET') {
       const u = await getSessionUser(req, env);
-      const { results } = await env.DB.prepare(
-        `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
-         FROM game_best_scores l JOIN users u ON u.id = l.user_id
-         WHERE l.game_id = ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
-      ).bind(lm[1]).all().catch(() => ({ results: [] }));
+      const period = url.searchParams.get('period') === 'week' ? 'week' : 'all';
+      const cutoff = period === 'week' ? nowSec() - 7 * 86400 : 0;
+      const { results } = cutoff
+        ? await env.DB.prepare(
+            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
+             FROM game_best_scores l JOIN users u ON u.id = l.user_id
+             WHERE l.game_id = ? AND l.updated_at >= ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
+          ).bind(lm[1], cutoff).all().catch(() => ({ results: [] }))
+        : await env.DB.prepare(
+            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
+             FROM game_best_scores l JOIN users u ON u.id = l.user_id
+             WHERE l.game_id = ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
+          ).bind(lm[1]).all().catch(() => ({ results: [] }));
       let scores = results || [];
       let myEntry = null;
       if (u) {
-        const myRow = await env.DB.prepare('SELECT score, updated_at FROM game_best_scores WHERE game_id = ? AND user_id = ?').bind(lm[1], u.id).first().catch(() => null);
+        const myRow = cutoff
+          ? await env.DB.prepare('SELECT score, updated_at FROM game_best_scores WHERE game_id = ? AND user_id = ? AND updated_at >= ?').bind(lm[1], u.id, cutoff).first().catch(() => null)
+          : await env.DB.prepare('SELECT score, updated_at FROM game_best_scores WHERE game_id = ? AND user_id = ?').bind(lm[1], u.id).first().catch(() => null);
         if (myRow) {
-          const higher = await env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ? AND score > ?').bind(lm[1], myRow.score).first().catch(() => ({ c: 0 }));
+          const higher = cutoff
+            ? await env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ? AND updated_at >= ? AND score > ?').bind(lm[1], cutoff, myRow.score).first().catch(() => ({ c: 0 }))
+            : await env.DB.prepare('SELECT COUNT(*) AS c FROM game_best_scores WHERE game_id = ? AND score > ?').bind(lm[1], myRow.score).first().catch(() => ({ c: 0 }));
           myEntry = { rank: (higher?.c || 0) + 1, score: myRow.score };
         }
       }
-      return json({ scores, myEntry });
+      return json({ scores, myEntry, period });
     }
 
     // HARDENED AD DECISION (prevents revenue farming!)
@@ -1846,7 +2039,7 @@ self.addEventListener('fetch', (e) => {
 
       const devAnaM = path.match(/^\/api\/dev\/games\/([^/]+)\/analytics$/);
       if (devAnaM && method === 'GET') {
-        const g = await env.DB.prepare('SELECT id, developer_id, plays_count, title_ar FROM games WHERE id = ?').bind(devAnaM[1]).first();
+        const g = await env.DB.prepare('SELECT id, developer_id, plays_count, title_ar, avg_session_sec FROM games WHERE id = ?').bind(devAnaM[1]).first();
         if (!g || (g.developer_id !== u.id && u.role !== 'admin')) return err('forbidden', 'غير مصرح', 403);
         const [daily, devices, errCount, scoresCount, ratingRow] = await Promise.all([
           env.DB.prepare('SELECT day, plays, scores_submitted, ad_impressions, revenue_usd FROM daily_stats WHERE game_id = ? ORDER BY day DESC LIMIT 14').bind(g.id).all().catch(() => ({ results: [] })),
@@ -1861,6 +2054,7 @@ self.addEventListener('fetch', (e) => {
           devices: devices.results || [],
           openErrors: errCount?.c || 0,
           rankedPlayers: scoresCount?.c || 0,
+          avgSessionSec: Number(g.avg_session_sec || 0),
           avgRating: Number(ratingRow?.avg || 0),
           ratingsCount: ratingRow?.c || 0
         });
@@ -2438,11 +2632,17 @@ self.addEventListener('fetch', (e) => {
         const webhookUrl = `${portalOrigin}/api/telegram/webhook/${secret}`;
         const setRes = await tgApi(token, 'setWebhook', { url: webhookUrl, allowed_updates: ['message'] });
         if (!setRes || !setRes.ok) return err('tg_webhook_failed', setRes?.description || 'تعذر تفعيل الـ Webhook في تلجرام', 400);
+        if (me.result?.username) {
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('telegram_bot_username', me.result.username, nowSec()).run().catch(() => {});
+        }
         await tgApi(token, 'setMyCommands', {
           commands: [
             { command: 'tournaments', description: 'عرض البطولات النشطة' },
             { command: 'top', description: 'أفضل اللاعبين في المنصة' },
             { command: 'games', description: 'أشهر الألعاب المتاحة' },
+            { command: 'me', description: 'إحصائياتك وترتيبك' },
+            { command: 'link', description: 'ربط حسابك برمز من المنصة' },
+            { command: 'unlink', description: 'إلغاء ربط حسابك' },
             { command: 'chatid', description: 'معرفة معرّف هذه المحادثة' }
           ]
         }).catch(() => {});
