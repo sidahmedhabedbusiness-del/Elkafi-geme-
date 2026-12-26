@@ -84,6 +84,15 @@ export function renderHomePage() {
       <div class="g-card"><div class="skel" style="aspect-ratio:16/10;"></div><div class="g-body"><div class="skel" style="height:14px;width:65%;"></div></div></div>
     </div>
 
+    <div id="aadsHomeUnit" class="ad-clean" style="margin-top:16px;padding:10px;justify-content:center;flex-direction:column;gap:4px;">
+      <span style="font-size:10px;color:var(--muted);opacity:.7;">إعلان</span>
+      <!-- BEGIN AADS AD UNIT 2467328 -->
+      <div id="frame" style="width:100%;margin:auto;position:relative;z-index:1;">
+        <iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" loading="lazy" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe>
+      </div>
+      <!-- END AADS AD UNIT 2467328 -->
+    </div>
+
     <div id="homeBannerSlot" style="display:none;"></div>
   `;
 
@@ -168,6 +177,11 @@ export function renderHomePage() {
         document.head.appendChild(s);
       }
       fetch('/api/ads/active?placement=banner_home', { cache: 'no-store' }).then((res) => res.json()).then((r) => {
+        if (r && r.adsEnabled === false) {
+          const au = document.getElementById('aadsHomeUnit');
+          if (au) au.style.display = 'none';
+          return;
+        }
         if (r && r.adsenseClientId) ensureAdSense(r.adsenseClientId);
         const ad = r && r.ad;
         if (!ad) return;

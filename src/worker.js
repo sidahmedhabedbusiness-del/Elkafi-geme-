@@ -146,7 +146,8 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_frame_gold', 'إطار البطل الذهبي', 'إطار ذهبي أنيق يظهر في ملفك الشخصي', 'cosmetic', 80, 0, -1, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_title_legend', 'لقب: أسطورة الكافي', 'لقب حصري للمنافسين الأوائل', 'cosmetic', 150, 0, -1, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_credit_50', 'رصيد إنترنت 50 MRU', 'موريتل أو ماتل أو شنقيتل (مراجعة خلال 24 ساعة)', 'mobile_credit', 250, 50, 20, 1, 1766094647)`),
-      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_payout_100', 'سحب محلي 100 MRU', 'عبر بنكيلي أو سداد أو مصرفي (مراجعة يدوية)', 'cash_payout', 500, 100, 10, 1, 1766094647)`)
+      env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_payout_100', 'سحب محلي 100 MRU', 'عبر بنكيلي أو سداد أو مصرفي (مراجعة يدوية)', 'cash_payout', 500, 100, 10, 1, 1766094647)`),
+      env.DB.prepare(`INSERT OR IGNORE INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES ('aads_2467328', 'A-ADS 2467328', '', '', '', '', 'adsense', 'interstitial', '<div id="frame" style="width:100%;margin:auto;position:relative;z-index:1;"><iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe></div>', 1, 0, 0, 1766094647)`)
     ]);
     v6SchemaReady = true;
   } catch (_) {}
@@ -1089,7 +1090,7 @@ self.addEventListener('fetch', (e) => {
     if (path === '/api/ads/active' && method === 'GET') {
       const placement = ALLOWED_AD_PLACEMENTS.has(url.searchParams.get('placement')) ? url.searchParams.get('placement') : 'banner_home';
       const adsEnabled = (await getSetting(env, 'ads_enabled', 'true')) !== 'false';
-      if (!adsEnabled) return json({ ad: null, adsenseClientId: '' });
+      if (!adsEnabled) return json({ ad: null, adsenseClientId: '', adsEnabled: false });
       const adsenseClientId = await getSetting(env, 'adsense_client_id', '');
       const { results } = await env.DB.prepare(
         `SELECT id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code
@@ -1097,7 +1098,7 @@ self.addEventListener('fetch', (e) => {
       ).bind(placement).all().catch(() => ({ results: [] }));
       const list = results || [];
       const pick = list.length ? list[Math.floor(Math.random() * list.length)] : null;
-      return json({ ad: pick, adsenseClientId });
+      return json({ ad: pick, adsenseClientId, adsEnabled: true });
     }
     const adEvM = path.match(/^\/api\/ads\/([^/]+)\/event$/);
     if (adEvM && method === 'POST') {
