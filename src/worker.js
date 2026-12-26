@@ -914,6 +914,39 @@ export default {
               });
             }
           }
+        } else if (cmd === '/rewards' || cmd === '/الجوائز') {
+          const { results } = await env.DB.prepare(
+            `SELECT title_ar, coin_cost, mru_value, stock FROM reward_items WHERE is_active = 1 ORDER BY coin_cost ASC LIMIT 8`
+          ).all().catch(() => ({ results: [] }));
+          if (!results || !results.length) {
+            await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'لا توجد جوائز متاحة حالياً.' });
+          } else {
+            const lines = results.map((r) => `• <b>${escHtml(r.title_ar)}</b> — <code>${r.coin_cost}</code> كوينز${r.mru_value ? ` (${r.mru_value} MRU)` : ''}`).join('\n');
+            await tgApi(token, 'sendMessage', {
+              chat_id: chatId,
+              text: `🎁 <b>متجر الجوائز والاستبدال:</b>\n\n${lines}\n\nاربح الكوينز من البطولات ودعوة الأصدقاء!`,
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [[{ text: '🛒 فتح متجر الجوائز', url: `${portalOrigin}/account` }]] }
+            });
+          }
+        } else if (cmd === '/wallet' || cmd === '/محفظتي') {
+          const linkRow = await env.DB.prepare('SELECT user_id FROM telegram_links WHERE chat_id = ?').bind(String(chatId)).first().catch(() => null);
+          if (!linkRow) {
+            await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'اربط حسابك أولاً عبر حسابي → الإعدادات ثم أرسل <code>/link الرمز</code>.', parse_mode: 'HTML' });
+          } else {
+            const [bal, refCode, refs] = await Promise.all([
+              getWalletBalance(env, linkRow.user_id),
+              getOrCreateReferralCode(env, linkRow.user_id),
+              env.DB.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) AS verified FROM referrals WHERE inviter_id = ?').bind(linkRow.user_id).first().catch(() => ({ total: 0, verified: 0 }))
+            ]);
+            const refUrl = `${portalOrigin}/home?ref=${refCode}`;
+            await tgApi(token, 'sendMessage', {
+              chat_id: chatId,
+              text: `🪙 <b>محفظة الكافي كوينز:</b>\n\n• الرصيد الحالي: <b>${bal}</b> كوينز\n• الدعوات الموثّقة: <b>${Number(refs?.verified || 0)}</b> من ${Number(refs?.total || 0)}\n• رابط دعوتك:\n<code>${escHtml(refUrl)}</code>`,
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [[{ text: '🎁 استبدال الجوائز', url: `${portalOrigin}/account` }]] }
+            });
+          }
         } else if (cmd === '/unlink' || cmd === '/الغاء') {
           await env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(String(chatId)).run().catch(() => {});
           await tgApi(token, 'sendMessage', { chat_id: chatId, text: 'تم إلغاء ربط حسابك بنجاح. يمكنك إعادة الربط في أي وقت من الإعدادات.' });
@@ -1049,7 +1082,7 @@ self.addEventListener('fetch', (e) => {
 
     // HEALTH
     if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v10', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+      return json({ ok: true, service: 'elkafi-games-v11', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
     }
 
     // PUBLIC FEATURES & FLAGS
@@ -2994,6 +3027,8 @@ self.addEventListener('fetch', (e) => {
             { command: 'top', description: 'أفضل اللاعبين في المنصة' },
             { command: 'games', description: 'أشهر الألعاب المتاحة' },
             { command: 'me', description: 'إحصائياتك وترتيبك' },
+            { command: 'wallet', description: 'رصيد الكوينز ورابط الدعوة' },
+            { command: 'rewards', description: 'متجر الجوائز والاستبدال' },
             { command: 'link', description: 'ربط حسابك برمز من المنصة' },
             { command: 'unlink', description: 'إلغاء ربط حسابك' },
             { command: 'chatid', description: 'معرفة معرّف هذه المحادثة' }
@@ -3190,6 +3225,22 @@ self.addEventListener('fetch', (e) => {
       }
 
       // V10: ADMIN ECONOMY (Rewards Store, Redemptions, Local Sponsors & Real Settlements)
+      if (path === '/api/admin/economy/summary' && method === 'GET') {
+        const [coinsRow, pendRed, pendSpn, spnRev, tipSum] = await Promise.all([
+          env.DB.prepare('SELECT COALESCE(SUM(coins_balance), 0) AS c FROM coin_wallets').first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM reward_redemptions WHERE status = 'pending'`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM sponsor_orders WHERE status = 'pending'`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COALESCE(SUM(amount_mru), 0) AS s FROM sponsor_orders WHERE status = 'approved'`).first().catch(() => ({ s: 0 })),
+          env.DB.prepare('SELECT COALESCE(SUM(coins_amount), 0) AS c FROM game_tips').first().catch(() => ({ c: 0 }))
+        ]);
+        return json({
+          totalCoins: Number(coinsRow?.c || 0),
+          pendingRedemptions: Number(pendRed?.c || 0),
+          pendingSponsors: Number(pendSpn?.c || 0),
+          approvedSponsorMru: Number(spnRev?.s || 0),
+          totalTipCoins: Number(tipSum?.c || 0)
+        });
+      }
       if (path === '/api/admin/rewards' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM reward_items ORDER BY coin_cost ASC').all().catch(() => ({ results: [] }));
         return json({ items: results || [] });
@@ -3256,6 +3307,20 @@ self.addEventListener('fetch', (e) => {
             `INSERT INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at)
              VALUES (?, ?, ?, ?, 'زيارة الرابط', ?, 'image', ?, '', 1, 0, 0, ?)`
           ).bind('ad_' + uid().slice(0, 8), o.title, o.description || `برعاية ${o.advertiser_name}`, o.image_url || '', o.target_url || '', o.package_type, ts).run();
+        } else if (b.status === 'approved' && o.package_type === 'tournament_sponsor') {
+          const pickedGame = b?.gameId
+            ? await env.DB.prepare('SELECT id, title_ar FROM games WHERE id = ? AND status = \'live\'').bind(String(b.gameId)).first()
+            : await env.DB.prepare('SELECT id, title_ar FROM games WHERE status = \'live\' ORDER BY plays_count DESC LIMIT 1').first();
+          if (pickedGame) {
+            const trnId = 'trn_' + uid().slice(0, 8);
+            const endsAt = ts + 7 * 86400;
+            const prizeText = o.description || `برعاية ${o.advertiser_name}`;
+            await env.DB.prepare(
+              `INSERT INTO tournaments (id, game_id, title_ar, description_ar, prize_text, xp_reward, starts_at, ends_at, status, created_at)
+               VALUES (?, ?, ?, ?, ?, 200, ?, ?, 'active', ?)`
+            ).bind(trnId, pickedGame.id, o.title, `بطولة برعاية ${o.advertiser_name}`, prizeText, ts, endsAt, ts).run();
+            await sendTournamentTelegram(env, 'created', { id: trnId, game_id: pickedGame.id, title_ar: o.title, prize_text: prizeText, xp_reward: 200, ends_at: endsAt }, { gameTitle: pickedGame.title_ar });
+          }
         }
         await logAudit(env, u.id, `sponsor_${b.status}`, 'sponsor_order', o.id, { amountMru: o.amount_mru, note });
         return json({ ok: true });

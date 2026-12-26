@@ -184,6 +184,12 @@ export function renderAdminPage() {
       </section>
 
       <section class="tab-panel" id="tab-economy">
+        <div class="kpi-grid" style="margin-bottom:12px;">
+          <div class="kpi"><div class="kpi-val" id="ecoCoins">0</div><div class="kpi-lbl">إجمالي الكوينز المتداولة</div></div>
+          <div class="kpi"><div class="kpi-val" id="ecoSpnMru">0 MRU</div><div class="kpi-lbl">إيراد الرعايات المؤكد</div></div>
+          <div class="kpi"><div class="kpi-val" id="ecoPendRed">0</div><div class="kpi-lbl">استبدالات معلّقة</div></div>
+          <div class="kpi"><div class="kpi-val" id="ecoPendSpn">0</div><div class="kpi-lbl">رعايات معلّقة</div></div>
+        </div>
         <div class="grid-2" style="margin-bottom:12px;">
           <div class="card">
             <h2 style="font-size:15px;font-weight:900;margin-bottom:8px;">طلبات استبدال الجوائز</h2>
@@ -669,12 +675,19 @@ export function renderAdminPage() {
       // V10: Economy, Rewards, Sponsors & Real Settlements
       async function loadEconomy() {
         try {
-          const [rw, rd, sp, st] = await Promise.all([
+          const [rw, rd, sp, st, sum] = await Promise.all([
             window.ekgApi('/api/admin/rewards').catch(() => ({ items: [] })),
             window.ekgApi('/api/admin/redemptions').catch(() => ({ redemptions: [] })),
             window.ekgApi('/api/admin/sponsors').catch(() => ({ orders: [] })),
-            window.ekgApi('/api/admin/settlements').catch(() => ({ settlements: [] }))
+            window.ekgApi('/api/admin/settlements').catch(() => ({ settlements: [] })),
+            window.ekgApi('/api/admin/economy/summary').catch(() => ({}))
           ]);
+          if (sum) {
+            $('ecoCoins').textContent = Number(sum.totalCoins || 0).toLocaleString();
+            $('ecoSpnMru').textContent = Number(sum.approvedSponsorMru || 0).toLocaleString() + ' MRU';
+            $('ecoPendRed').textContent = sum.pendingRedemptions || 0;
+            $('ecoPendSpn').textContent = sum.pendingSponsors || 0;
+          }
           const rds = rd.redemptions || [];
           $('admRedemptionsList').innerHTML = rds.length ? rds.map((r) =>
             '<div style="padding:9px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">' +

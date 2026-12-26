@@ -129,6 +129,7 @@ export function renderDevPage() {
                   <option value="bankily">بنكيلي (Bankily)</option>
                   <option value="sedad">سداد (Sedad)</option>
                   <option value="masrvi">مصرفي (Masrvi)</option>
+                  <option value="usdt_trc20">USDT (TRC20)</option>
                   <option value="paypal">PayPal</option>
                   <option value="wise">Wise</option>
                 </select>
