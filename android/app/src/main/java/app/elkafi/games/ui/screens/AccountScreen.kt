@@ -449,6 +449,45 @@ fun AccountScreen(
                             }
                             Switch(checked = wifiOnly, onCheckedChange = onToggleWifiOnly)
                         }
+                        HorizontalDivider()
+                        val appRef = ctx.applicationContext as? app.elkafi.games.ElkafiApp
+                        var bgNotifs by remember { mutableStateOf(appRef?.store?.notificationsEnabled ?: true) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("إشعارات البطولات في الخلفية", fontWeight = FontWeight.Bold)
+                                Text("تنبيه تلقائي عند انطلاق بطولة جديدة أو وصول مكافأة", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = bgNotifs,
+                                onCheckedChange = { enabled ->
+                                    bgNotifs = enabled
+                                    appRef?.store?.notificationsEnabled = enabled
+                                    if (enabled) app.elkafi.games.data.ElkafiNotifyWorker.schedule(ctx)
+                                    else app.elkafi.games.data.ElkafiNotifyWorker.cancel(ctx)
+                                    onToast(if (enabled) "تم تفعيل إشعارات الخلفية والبطولات" else "تم إيقاف إشعارات الخلفية")
+                                }
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!app.elkafi.games.data.NotificationHelper.hasPermission(ctx)) {
+                                    onToast("اسمح بصلاحية الإشعارات من إعدادات الهاتف أولاً")
+                                } else {
+                                    app.elkafi.games.data.NotificationHelper.show(
+                                        ctx = ctx,
+                                        id = 9901,
+                                        channel = app.elkafi.games.data.NotificationHelper.CHANNEL_TOURNAMENTS,
+                                        title = "🏆 إشعارات البطولات تعمل!",
+                                        body = "ستصلك تنبيهات البطولات الجديدة والجوائز في الخلفية تلقائياً."
+                                    )
+                                    onToast("تم إرسال إشعار تجريبي ✅")
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("اختبار إشعار البطولات الآن", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 

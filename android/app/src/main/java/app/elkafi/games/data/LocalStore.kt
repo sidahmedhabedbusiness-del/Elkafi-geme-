@@ -31,6 +31,17 @@ class LocalStore(private val context: Context) {
         get() = prefs.getString("featured_game_id", "") ?: ""
         set(value) = prefs.edit().putString("featured_game_id", value).apply()
 
+    var notificationsEnabled: Boolean
+        get() = prefs.getBoolean("notifications_enabled", true)
+        set(value) = prefs.edit().putBoolean("notifications_enabled", value).apply()
+
+    fun getSeenIds(bucket: String): MutableSet<String> =
+        (prefs.getStringSet("seen_$bucket", emptySet()) ?: emptySet()).toMutableSet()
+
+    fun markSeenIds(bucket: String, ids: Set<String>) {
+        prefs.edit().putStringSet("seen_$bucket", ids.toList().takeLast(120).toSet()).apply()
+    }
+
     fun saveUser(user: UserProfile?) {
         if (user == null) {
             prefs.edit().remove("cached_user").apply()
