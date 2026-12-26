@@ -168,17 +168,29 @@ async function sendAdminWebhook(env, title, body) {
 
 const isValidTgToken = (t) => Boolean(t && /^\d+:[A-Za-z0-9_-]{20,}$/.test(String(t).trim()));
 
+function formatTgError(desc) {
+  const s = String(desc || '');
+  if (/not a member of the channel/i.test(s)) return 'البوت غير مضاف كمشرف في القناة — افتح القناة ← المشرفون ← إضافة مشرف وأضف البوت مع صلاحية «نشر الرسائل»';
+  if (/chat not found/i.test(s)) return 'لم يُعثر على القناة أو Chat ID غير صحيح — استخدم @اسم_القناة للقنوات العامة أو الرقم -100... للخاصة';
+  if (/not enough rights|need administrator rights/i.test(s)) return 'البوت لا يملك صلاحية نشر الرسائل في القناة — فعّل «نشر الرسائل» في إعدادات المشرف';
+  if (/bot was kicked|forbidden: bot was blocked/i.test(s)) return 'تمت إزالة البوت أو حظره من القناة — أعد إضافته كمشرف';
+  if (/unauthorized/i.test(s)) return 'Telegram Bot Token غير صحيح — تحقق من الرمز من @BotFather';
+  return s;
+}
+
 async function tgApi(token, method, payload) {
-  if (!isValidTgToken(token)) return { ok: false, description: 'Invalid bot token format' };
+  if (!isValidTgToken(token)) return { ok: false, description: 'صيغة Telegram Bot Token غير صحيحة' };
   try {
     const res = await fetch(`https://api.telegram.org/bot${String(token).trim()}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {})
     });
-    return await res.json().catch(() => ({ ok: false }));
+    const out = await res.json().catch(() => ({ ok: false }));
+    if (out && !out.ok && out.description) out.description = formatTgError(out.description);
+    return out;
   } catch {
-    return { ok: false, description: 'Network error calling Telegram API' };
+    return { ok: false, description: 'تعذر الاتصال بخادم تلجرام' };
   }
 }
 
@@ -2411,7 +2423,8 @@ self.addEventListener('fetch', (e) => {
     // HIDDEN LOCKED ADMIN API (Strictly ADMIN_EMAIL only)
     if (path.startsWith('/api/admin/')) {
       const u = await getSessionUser(req, env);
-      if (!u || u.role !== 'admin' || !isAdminEmail(u.email, env)) return new Response('Not found', { status: 404 });
+      if (!u) return err('admin_session_expired', 'انتهت جلسة المشرف — افتح تبويب «حسابي» وسجّل الدخول بحساب الإدارة ثم حدّث الصفحة', 404);
+      if (u.role !== 'admin' || !isAdminEmail(u.email, env)) return err('admin_forbidden', 'الحساب الحالي ليس حساب الإدارة الأساسي — سجّل الدخول بحساب المشرف', 404);
 
       if (path === '/api/admin/overview' && method === 'GET') {
         const [gc, liveC, pc, uc, rev, openReps, pendingDr, pendingPo, openErrs, dailyRows] = await Promise.all([
@@ -2658,7 +2671,7 @@ self.addEventListener('fetch', (e) => {
         const { results } = await env.DB.prepare('SELECT key, value FROM platform_settings').all();
         return json({ settings: Object.fromEntries((results || []).map((r) => [r.key, r.value])) });
       }
-      if (path === '/api/admin/settings' && method === 'PUT') {
+      if (path === '/api/admin/settings' && (method === 'PUT' || method === 'POST')) {
         const b = await readJson(req); const ts = nowSec(); const stmts = [];
         const allowedKeys = [
           'ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode',
@@ -2668,7 +2681,14 @@ self.addEventListener('fetch', (e) => {
           'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled'
         ];
         for (const k of allowedKeys) {
-          if (b && k in b) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, String(b[k]), ts));
+          if (!b || !(k in b)) continue;
+          let val = String(b[k] ?? '').trim();
+          if (k === 'telegram_bot_token' && val === '***REDACTED***') continue;
+          if (k === 'telegram_chat_id' || k === 'telegram_tournaments_chat_id') {
+            const m = val.match(/^https?:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)\/?$/i);
+            if (m) val = '@' + m[1];
+          }
+          stmts.push(env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind(k, val, ts));
         }
         if (stmts.length) await env.DB.batch(stmts);
         await invalidateCatalogCache(env);

@@ -218,7 +218,7 @@ export function renderAdminPage() {
                   <div class="field"><label>Telegram Chat ID (الإدارة)</label><input class="input" id="setTgChat" dir="ltr" placeholder="-100..." /></div>
                 </div>
                 <div class="field"><label>Telegram Chat ID لقناة/مجموعة البطولات (اختياري — إذا تركته فارغاً سيستخدم Chat ID الإدارة)</label><input class="input" id="setTgTrnChat" dir="ltr" placeholder="@your_channel أو -100..." /></div>
-                <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">💡 بعد حفظ التوكن اضغط <strong>«تفعيل أوامر البوت»</strong> لتعمل أوامر <code>/tournaments</code> و<code>/top</code> و<code>/games</code> و<code>/chatid</code> داخل بوتك مباشرة!</div>
+                <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">💡 بعد حفظ التوكن اضغط <strong>«تفعيل أوامر البوت»</strong> لتعمل أوامر <code>/tournaments</code> و<code>/top</code> و<code>/games</code> و<code>/me</code> و<code>/link</code> و<code>/chatid</code> داخل بوتك مباشرة!</div>
               </div>
               <button class="btn btn-primary" type="submit" style="width:100%;">حفظ الإعدادات</button>
             </form>
@@ -292,7 +292,7 @@ export function renderAdminPage() {
           window.ekgApi('/api/admin/developer-requests').catch(() => ({ requests: [] })),
           window.ekgApi('/api/admin/reports').catch(() => ({ reports: [] })),
           window.ekgApi('/api/admin/payouts').catch(() => ({ payouts: [] })),
-          window.ekgApi('/api/admin/settings').catch(() => ({ settings: {} })),
+          window.ekgApi('/api/admin/settings').catch((err) => { if (err && err.message) window.ekgToast(err.message); return { settings: {} }; }),
           window.ekgApi('/api/admin/audit').catch(() => ({ logs: [] })),
           window.ekgApi('/api/admin/games').catch(() => ({ games: [] })),
           window.ekgApi('/api/admin/ads').catch(() => ({ ads: [] })),
@@ -572,7 +572,7 @@ export function renderAdminPage() {
         e.preventDefault();
         try {
           await window.ekgApi('/api/admin/settings', {
-            method: 'PUT',
+            method: 'POST',
             body: {
               adsense_client_id: $('setAdsenseId').value.trim(),
               featured_game_id: $('setFeatured').value,
