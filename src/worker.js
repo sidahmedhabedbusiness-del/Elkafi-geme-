@@ -355,7 +355,9 @@ function formatUser(u, env) {
 }
 
 async function getSessionUser(req, env) {
-  const raw = parseCookies(req)[SESSION_COOKIE];
+  const authHdr = req.headers.get('Authorization') || '';
+  const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+  const raw = bearer || parseCookies(req)[SESSION_COOKIE];
   if (!raw) return null;
   const hash = await sha256Hex(raw + (env.SESSION_PEPPER || ''));
   const row = await env.DB.prepare(
@@ -366,7 +368,7 @@ async function getSessionUser(req, env) {
   return row;
 }
 
-async function createSessionCookie(userId, req, env) {
+async function createSessionToken(userId, req, env) {
   const raw = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const hash = await sha256Hex(raw + (env.SESSION_PEPPER || ''));
   await env.DB.prepare(
@@ -379,7 +381,14 @@ async function createSessionCookie(userId, req, env) {
     getClientIp(req),
     nowSec()
   ).run();
-  return `${SESSION_COOKIE}=${encodeURIComponent(raw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}`;
+  return {
+    token: raw,
+    cookie: `${SESSION_COOKIE}=${encodeURIComponent(raw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}`
+  };
+}
+
+async function createSessionCookie(userId, req, env) {
+  return (await createSessionToken(userId, req, env)).cookie;
 }
 
 async function getSetting(env, key, fallback = '') {
@@ -493,7 +502,7 @@ async function evaluateUserAchievements(env, userId, hints = {}) {
   return unlocked;
 }
 
-const CATALOG_CACHE_KEY = 'catalog:live:v6';
+const CATALOG_CACHE_KEY = 'catalog:live:v9';
 async function invalidateCatalogCache(env) {
   try { if (env.CACHE) await env.CACHE.delete(CATALOG_CACHE_KEY); } catch (_) {}
 }
@@ -506,7 +515,7 @@ async function getCachedLiveCatalog(env) {
     } catch (_) {}
   }
   const { results } = await env.DB.prepare(
-    `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at, g.updated_at,
+    `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at, g.updated_at, g.active_version_id,
      u.display_name AS developer_name,
      COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
      (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
@@ -929,7 +938,7 @@ self.addEventListener('fetch', (e) => {
 
     // HEALTH
     if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v8', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+      return json({ ok: true, service: 'elkafi-games-v9', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
     }
 
     // PUBLIC FEATURES & FLAGS
@@ -1016,8 +1025,8 @@ self.addEventListener('fetch', (e) => {
         env.DB.prepare('INSERT INTO auth_credentials (user_id, password_hash, salt, iterations, updated_at) VALUES (?, ?, ?, 100000, ?)').bind(userId, pwHash, salt, ts)
       ]);
       await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'ابدأ اللعب لجمع نقاط XP وفتح الإنجازات والتحديات الأسبوعية.', '/home');
-      const cookie = await createSessionCookie(userId, req, env);
-      return json({ user: formatUser({ id: userId, email, display_name: displayName, role, xp: 0 }, env) }, 201, { 'Set-Cookie': cookie });
+      const { token, cookie } = await createSessionToken(userId, req, env);
+      return json({ user: formatUser({ id: userId, email, display_name: displayName, role, xp: 0 }, env), token }, 201, { 'Set-Cookie': cookie });
     }
 
     if (path === '/api/auth/login' && method === 'POST') {
@@ -1034,12 +1043,13 @@ self.addEventListener('fetch', (e) => {
       if (!constantTimeEqual(await hashPassword(String(b.password), u.salt, u.iterations), u.password_hash)) {
         return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
       }
-      const cookie = await createSessionCookie(u.id, req, env);
-      return json({ user: formatUser(u, env) }, 200, { 'Set-Cookie': cookie });
+      const { token, cookie } = await createSessionToken(u.id, req, env);
+      return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
-      const raw = parseCookies(req)[SESSION_COOKIE];
+      const authHdr = req.headers.get('Authorization') || '';
+      const raw = (authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '') || parseCookies(req)[SESSION_COOKIE];
       if (raw) await env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(await sha256Hex(raw + (env.SESSION_PEPPER || ''))).run();
       return json({ ok: true }, 200, { 'Set-Cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
     }
@@ -1524,7 +1534,7 @@ self.addEventListener('fetch', (e) => {
         return json(cached, 200, { 'X-Cache': 'KV-EDGE' });
       }
       const binds = [];
-      let sql = `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at,
+      let sql = `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at, g.active_version_id,
                  u.display_name AS developer_name,
                  COALESCE((SELECT v.bundle_size_kb FROM game_versions v WHERE v.id = g.active_version_id), 0) AS bundle_size_kb,
                  (SELECT AVG(stars) FROM game_ratings r WHERE r.game_id = g.id) AS avg_rating,
@@ -1562,6 +1572,59 @@ self.addEventListener('fetch', (e) => {
       if (!g) return err('not_found', 'اللعبة غير موجودة أو غير منشورة', 404);
       const fav = u ? await env.DB.prepare('SELECT 1 FROM game_favorites WHERE user_id = ? AND game_id = ?').bind(u.id, g.id).first() : null;
       return json({ game: { ...g, is_fav: fav ? 1 : 0 } });
+    }
+
+    // V9: OFFLINE BUNDLE MANIFEST (for native Android game downloads)
+    const bundleM = path.match(/^\/api\/games\/([^/]+)\/bundle$/);
+    if (bundleM && method === 'GET') {
+      const idOrSlug = bundleM[1];
+      const g = await env.DB.prepare(
+        `SELECT g.id, g.slug, g.title_ar, g.orientation, g.active_version_id, g.thumbnail_url,
+         COALESCE((SELECT v.version_tag FROM game_versions v WHERE v.id = g.active_version_id), '1.0.0') AS version_tag,
+         COALESCE((SELECT v.entry_file FROM game_versions v WHERE v.id = g.active_version_id), 'index.html') AS entry_file
+         FROM games g WHERE (g.id = ? OR g.slug = ?) AND g.status = 'live' LIMIT 1`
+      ).bind(idOrSlug, idOrSlug).first();
+      if (!g || !g.active_version_id) return err('not_found', 'حزمة اللعبة غير متاحة', 404);
+      const prefix = `games/${g.id}/${g.active_version_id}/`;
+      const playOrigin = env.PLAY_ORIGIN || 'https://play.elkafi.app';
+      const files = [];
+      let totalBytes = 0;
+      let cursor = undefined;
+      for (let page = 0; page < 4; page++) {
+        const listed = await env.GAMES_BUCKET.list({ prefix, limit: 500, ...(cursor ? { cursor } : {}) });
+        for (const o of listed.objects || []) {
+          const rel = o.key.slice(prefix.length);
+          if (!rel || rel.endsWith('/')) continue;
+          const safeRel = sanitizeRelativePath(rel);
+          if (!safeRel) continue;
+          const size = Number(o.size || 0);
+          totalBytes += size;
+          const encodedRel = safeRel.split('/').map(encodeURIComponent).join('/');
+          files.push({
+            path: safeRel,
+            size,
+            url: `${playOrigin}/g/${encodeURIComponent(g.id)}/${encodeURIComponent(g.active_version_id)}/${encodedRel}`
+          });
+        }
+        if (!listed.truncated || !listed.cursor) break;
+        cursor = listed.cursor;
+      }
+      const entry = files.find((f) => f.path.toLowerCase() === String(g.entry_file || 'index.html').toLowerCase())?.path
+        || files.find((f) => f.path.toLowerCase().endsWith('/index.html'))?.path
+        || files.find((f) => f.path.toLowerCase().endsWith('.html'))?.path
+        || 'index.html';
+      return json({
+        gameId: g.id,
+        slug: g.slug,
+        titleAr: g.title_ar,
+        orientation: g.orientation || 'any',
+        versionId: g.active_version_id,
+        versionTag: g.version_tag,
+        entryFile: entry,
+        fileCount: files.length,
+        totalBytes,
+        files
+      });
     }
 
     // FAVORITES
