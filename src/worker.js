@@ -148,7 +148,18 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_title_legend', 'لقب: أسطورة الكافي', 'لقب حصري للمنافسين الأوائل', 'cosmetic', 150, 0, -1, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_credit_50', 'رصيد إنترنت 50 MRU', 'موريتل أو ماتل أو شنقيتل (مراجعة خلال 24 ساعة)', 'mobile_credit', 250, 50, 20, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_payout_100', 'سحب محلي 100 MRU', 'عبر بنكيلي أو سداد أو مصرفي (مراجعة يدوية)', 'cash_payout', 500, 100, 10, 1, 1766094647)`),
-      env.DB.prepare(`INSERT OR IGNORE INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES ('aads_2467328', 'A-ADS 2467328', '', '', '', '', 'adsense', 'interstitial', '<div id="frame" style="width:100%;margin:auto;position:relative;z-index:1;"><iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe></div>', 1, 0, 0, 1766094647)`)
+      env.DB.prepare(`INSERT OR IGNORE INTO custom_ads (id, title, description, image_url, cta_text, cta_url, ad_type, placement, html_code, is_active, impressions, clicks, created_at) VALUES ('aads_2467328', 'A-ADS 2467328', '', '', '', '', 'adsense', 'interstitial', '<div id="frame" style="width:100%;margin:auto;position:relative;z-index:1;"><iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe></div>', 1, 0, 0, 1766094647)`),
+      // V13: Advanced Admin Dashboard tables
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_notes (id TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL, author_id TEXT NOT NULL, note TEXT NOT NULL, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT DEFAULT '', kind TEXT NOT NULL DEFAULT 'info', link TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, starts_at INTEGER NOT NULL, ends_at INTEGER, created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS promo_codes (id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, reward_type TEXT NOT NULL DEFAULT 'coins', reward_value INTEGER NOT NULL DEFAULT 50, max_uses INTEGER NOT NULL DEFAULT 100, used_count INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS promo_redemptions (id TEXT PRIMARY KEY, promo_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(promo_id, user_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS banned_words (id TEXT PRIMARY KEY, word TEXT UNIQUE NOT NULL, action TEXT NOT NULL DEFAULT 'block', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_admin_notes_target ON admin_notes(target_type, target_id, created_at DESC)`),
+      env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, starts_at, ends_at)`),
+      env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_promo_codes_code ON promo_codes(code)`),
+      env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_promo_redemptions_promo ON promo_redemptions(promo_id, user_id)`),
+      env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_banned_words_word ON banned_words(word)`)
     ]);
     v6SchemaReady = true;
   } catch (_) {}
@@ -2851,11 +2862,112 @@ self.addEventListener('fetch', (e) => {
       // USERS MANAGER
       if (path === '/api/admin/users' && method === 'GET') {
         const q = (url.searchParams.get('q') || '').trim();
-        const stmt = q
-          ? env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users WHERE email LIKE ? OR display_name LIKE ? ORDER BY created_at DESC LIMIT 60`).bind(`%${q}%`, `%${q}%`)
-          : env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users ORDER BY created_at DESC LIMIT 60`);
-        const { results } = await stmt.all();
-        return json({ users: results || [] });
+        const roleFilter = (url.searchParams.get('role') || '').trim();
+        const suspFilter = url.searchParams.get('suspended');
+        const sort = (url.searchParams.get('sort') || 'newest').trim();
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 60)));
+        const offset = Math.max(0, Number(url.searchParams.get('offset') || 0));
+        const where = [];
+        const params = [];
+        if (q) { where.push('(email LIKE ? OR display_name LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+        if (['player', 'dev', 'admin'].includes(roleFilter)) { where.push('role = ?'); params.push(roleFilter); }
+        if (suspFilter === '1' || suspFilter === '0') { where.push('is_suspended = ?'); params.push(Number(suspFilter)); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const orderMap = { newest: 'created_at DESC', oldest: 'created_at ASC', xp: 'xp DESC', name: 'display_name ASC' };
+        const orderSql = orderMap[sort] || 'created_at DESC';
+        const [listRes, cntRes] = await Promise.all([
+          env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`).bind(...params, limit, offset).all(),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM users ${whereSql}`).bind(...params).first()
+        ]);
+        return json({ users: listRes.results || [], total: Number(cntRes?.c || 0), limit, offset });
+      }
+      if (path === '/api/admin/users/bulk' && method === 'POST') {
+        const b = await readJson(req);
+        const ids = Array.isArray(b?.ids) ? b.ids.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 100) : [];
+        const action = String(b?.action || '');
+        if (!ids.length || !['suspend', 'unsuspend', 'make_dev', 'make_player'].includes(action)) {
+          return err('invalid', 'اختر مستخدمين وإجراءً صالحاً', 400);
+        }
+        const ph = ids.map(() => '?').join(',');
+        const adminEmail = String(env.ADMIN_EMAIL || '').toLowerCase();
+        if (action === 'suspend') {
+          await env.DB.prepare(`UPDATE users SET is_suspended = 1 WHERE id IN (${ph}) AND lower(email) != ? AND role != 'admin'`).bind(...ids, adminEmail).run();
+          await env.DB.prepare(`DELETE FROM auth_sessions WHERE user_id IN (${ph})`).bind(...ids).run();
+        } else if (action === 'unsuspend') {
+          await env.DB.prepare(`UPDATE users SET is_suspended = 0 WHERE id IN (${ph})`).bind(...ids).run();
+        } else if (action === 'make_dev') {
+          await env.DB.prepare(`UPDATE users SET role = 'dev' WHERE id IN (${ph}) AND role != 'admin'`).bind(...ids).run();
+        } else if (action === 'make_player') {
+          await env.DB.prepare(`UPDATE users SET role = 'player' WHERE id IN (${ph}) AND role != 'admin'`).bind(...ids).run();
+        }
+        await logAudit(env, u.id, `users_bulk_${action}`, 'user', ids.join(',').slice(0, 100), { count: ids.length, action });
+        return json({ ok: true, count: ids.length });
+      }
+      const admUserDetailsM = path.match(/^\/api\/admin\/users\/([^/]+)\/details$/);
+      if (admUserDetailsM && method === 'GET') {
+        const uidTarget = admUserDetailsM[1];
+        const user = await env.DB.prepare(`SELECT id, email, display_name, role, xp, is_suspended, created_at FROM users WHERE id = ?`).bind(uidTarget).first();
+        if (!user) return err('not_found', 'المستخدم غير موجود', 404);
+        const [wallet, txRes, streak, sessRes, gamesRes, repsRes, refsRes, notesRes] = await Promise.all([
+          env.DB.prepare(`SELECT coins_balance, total_earned, updated_at FROM coin_wallets WHERE user_id = ?`).bind(uidTarget).first().catch(() => null),
+          env.DB.prepare(`SELECT id, delta, kind, ref_id, note, created_at FROM coin_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`).bind(uidTarget).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT current_streak, longest_streak, last_play_day, total_sessions FROM user_streaks WHERE user_id = ?`).bind(uidTarget).first().catch(() => null),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM auth_sessions WHERE user_id = ? AND expires_at > ?`).bind(uidTarget, nowSec()).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT id, title_ar, status, plays_count, created_at FROM games WHERE developer_id = ? ORDER BY created_at DESC LIMIT 20`).bind(uidTarget).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT id, game_id, reason, status, created_at FROM game_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 10`).bind(uidTarget).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT r.invitee_id, r.verified, r.created_at, u.display_name FROM referrals r LEFT JOIN users u ON u.id = r.invitee_id WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 20`).bind(uidTarget).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT n.*, a.email AS author_email FROM admin_notes n LEFT JOIN users a ON a.id = n.author_id WHERE n.target_type = 'user' AND n.target_id = ? ORDER BY n.created_at DESC LIMIT 20`).bind(uidTarget).all().catch(() => ({ results: [] }))
+        ]);
+        return json({
+          user,
+          wallet: wallet || { coins_balance: 0, total_earned: 0 },
+          transactions: txRes.results || [],
+          streak: streak || { current_streak: 0, longest_streak: 0, last_play_day: '', total_sessions: 0 },
+          activeSessions: Number(sessRes?.c || 0),
+          games: gamesRes.results || [],
+          reports: repsRes.results || [],
+          referrals: refsRes.results || [],
+          notes: notesRes.results || []
+        });
+      }
+      const admUserAdjM = path.match(/^\/api\/admin\/users\/([^/]+)\/adjust-balance$/);
+      if (admUserAdjM && method === 'POST') {
+        const uidTarget = admUserAdjM[1];
+        const target = await env.DB.prepare('SELECT id, email, xp FROM users WHERE id = ?').bind(uidTarget).first();
+        if (!target) return err('not_found', 'المستخدم غير موجود', 404);
+        const b = await readJson(req);
+        const xpDelta = Math.trunc(Number(b?.xpDelta || 0));
+        const coinsDelta = Math.trunc(Number(b?.coinsDelta || 0));
+        const reason = String(b?.reason || 'تعديل إداري').trim().slice(0, 200);
+        if (!xpDelta && !coinsDelta) return err('invalid', 'أدخل قيمة تعديل للـ XP أو الكوينز', 400);
+        const ts = nowSec();
+        if (xpDelta) {
+          await env.DB.prepare('UPDATE users SET xp = MAX(0, xp + ?) WHERE id = ?').bind(xpDelta, uidTarget).run();
+        }
+        if (coinsDelta) {
+          if (coinsDelta > 0) {
+            await creditCoins(env, uidTarget, coinsDelta, 'admin_adjust', u.id, reason);
+          } else {
+            await env.DB.batch([
+              env.DB.prepare(`INSERT OR IGNORE INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, 0, 0, ?)`).bind(uidTarget, ts),
+              env.DB.prepare(`UPDATE coin_wallets SET coins_balance = MAX(0, coins_balance + ?), updated_at = ? WHERE user_id = ?`).bind(coinsDelta, ts, uidTarget),
+              env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'admin_adjust', ?, ?, ?)`).bind(uid(), uidTarget, coinsDelta, u.id, reason, ts)
+            ]);
+          }
+        }
+        await logAudit(env, u.id, 'user_adjust_balance', 'user', uidTarget, { xpDelta, coinsDelta, reason });
+        const wallet = await env.DB.prepare(`SELECT coins_balance FROM coin_wallets WHERE user_id = ?`).bind(uidTarget).first().catch(() => ({ coins_balance: 0 }));
+        const updatedUser = await env.DB.prepare(`SELECT xp FROM users WHERE id = ?`).bind(uidTarget).first();
+        return json({ ok: true, xp: Number(updatedUser?.xp || 0), coinsBalance: Number(wallet?.coins_balance || 0) });
+      }
+      const admUserRevM = path.match(/^\/api\/admin\/users\/([^/]+)\/revoke-sessions$/);
+      if (admUserRevM && method === 'POST') {
+        const uidTarget = admUserRevM[1];
+        const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(uidTarget).first();
+        if (!target) return err('not_found', 'المستخدم غير موجود', 404);
+        await env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(uidTarget).run();
+        await logAudit(env, u.id, 'user_revoke_sessions', 'user', uidTarget, {});
+        return json({ ok: true });
       }
       const admUserM = path.match(/^\/api\/admin\/users\/([^/]+)$/);
       if (admUserM && method === 'PUT') {
@@ -2878,27 +2990,64 @@ self.addEventListener('fetch', (e) => {
       // LIVE GAMES MANAGER
       if (path === '/api/admin/games' && method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT g.id, g.slug, g.title_ar, g.category, g.status, g.plays_count, g.max_score_per_sec, g.thumbnail_url, u.display_name AS developer_name,
+          `SELECT g.id, g.slug, g.title_ar, g.description_ar, g.category, g.status, g.plays_count, g.max_score_per_sec, g.thumbnail_url, u.display_name AS developer_name,
            (SELECT COUNT(*) FROM game_error_logs e WHERE e.game_id = g.id AND e.resolved = 0) AS open_errors
            FROM games g LEFT JOIN users u ON u.id = g.developer_id ORDER BY g.plays_count DESC LIMIT 120`
         ).all().catch(() => ({ results: [] }));
         return json({ games: results || [] });
+      }
+      if (path === '/api/admin/games/bulk' && method === 'POST') {
+        const b = await readJson(req);
+        const ids = Array.isArray(b?.ids) ? b.ids.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 100) : [];
+        const action = String(b?.action || '');
+        if (!ids.length || !['live', 'suspended', 'feature', 'unfeature'].includes(action)) {
+          return err('invalid', 'اختر ألعاباً وإجراءً صالحاً', 400);
+        }
+        const ph = ids.map(() => '?').join(',');
+        const ts = nowSec();
+        if (action === 'live' || action === 'suspended') {
+          await env.DB.prepare(`UPDATE games SET status = ?, updated_at = ? WHERE id IN (${ph})`).bind(action, ts, ...ids).run();
+        } else if (action === 'feature') {
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('featured_game_id', ids[0], ts).run();
+        } else if (action === 'unfeature') {
+          await env.DB.prepare(`DELETE FROM platform_settings WHERE key = 'featured_game_id' AND value IN (${ph})`).bind(...ids).run();
+        }
+        await invalidateCatalogCache(env);
+        await logAudit(env, u.id, `games_bulk_${action}`, 'game', ids.join(',').slice(0, 100), { count: ids.length, action });
+        return json({ ok: true, count: ids.length });
+      }
+      const admGameVersM = path.match(/^\/api\/admin\/games\/([^/]+)\/versions$/);
+      if (admGameVersM && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT id, game_id, version_tag, status, bundle_size_kb, submitted_at FROM game_versions WHERE game_id = ? ORDER BY submitted_at DESC LIMIT 50`
+        ).bind(admGameVersM[1]).all().catch(() => ({ results: [] }));
+        return json({ versions: results || [] });
       }
       const admGameM = path.match(/^\/api\/admin\/games\/([^/]+)$/);
       if (admGameM && method === 'PUT') {
         const b = await readJson(req);
         const g = await env.DB.prepare('SELECT id, developer_id, title_ar FROM games WHERE id = ?').bind(admGameM[1]).first();
         if (!g) return err('not_found', 'اللعبة غير موجودة', 404);
+        const ts = nowSec();
         if (b?.status && ['live', 'suspended', 'draft'].includes(b.status)) {
-          await env.DB.prepare('UPDATE games SET status = ?, updated_at = ? WHERE id = ?').bind(b.status, nowSec(), g.id).run();
+          await env.DB.prepare('UPDATE games SET status = ?, updated_at = ? WHERE id = ?').bind(b.status, ts, g.id).run();
           await notifyUser(env, g.developer_id, 'game_status', `تحديث حالة اللعبة: ${g.title_ar}`, `الحالة الحالية: ${b.status === 'live' ? 'منشورة' : (b.status === 'suspended' ? 'موقوفة' : 'مسودة')}`, '/dev');
         }
         if (b?.maxScorePerSec !== undefined) {
           const val = Math.max(10, Math.min(100000, Number(b.maxScorePerSec || 50)));
-          await env.DB.prepare('UPDATE games SET max_score_per_sec = ? WHERE id = ?').bind(val, g.id).run();
+          await env.DB.prepare('UPDATE games SET max_score_per_sec = ?, updated_at = ? WHERE id = ?').bind(val, ts, g.id).run();
+        }
+        if (typeof b?.titleAr === 'string' && b.titleAr.trim()) {
+          await env.DB.prepare('UPDATE games SET title_ar = ?, updated_at = ? WHERE id = ?').bind(b.titleAr.trim().slice(0, 80), ts, g.id).run();
+        }
+        if (typeof b?.descriptionAr === 'string') {
+          await env.DB.prepare('UPDATE games SET description_ar = ?, updated_at = ? WHERE id = ?').bind(b.descriptionAr.trim().slice(0, 600), ts, g.id).run();
+        }
+        if (typeof b?.category === 'string' && b.category.trim()) {
+          await env.DB.prepare('UPDATE games SET category = ?, updated_at = ? WHERE id = ?').bind(b.category.trim().slice(0, 40), ts, g.id).run();
         }
         if (b?.featured === true) {
-          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('featured_game_id', g.id, nowSec()).run();
+          await env.DB.prepare('INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('featured_game_id', g.id, ts).run();
         }
         await invalidateCatalogCache(env);
         await logAudit(env, u.id, 'game_admin_update', 'game', g.id, b || {});
@@ -2988,14 +3137,31 @@ self.addEventListener('fetch', (e) => {
 
       // CHAT MODERATION
       if (path === '/api/admin/chat' && method === 'GET') {
+        const room = (url.searchParams.get('room') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 60)));
+        const where = [];
+        const params = [];
+        if (room) { where.push('m.room = ?'); params.push(room); }
+        if (q) { where.push('(m.message LIKE ? OR u.display_name LIKE ? OR u.email LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
         const { results } = await env.DB.prepare(
-          `SELECT m.id, m.room, m.message, m.created_at, u.display_name, u.email FROM chat_messages m JOIN users u ON u.id = m.user_id ORDER BY m.created_at DESC LIMIT 60`
-        ).all().catch(() => ({ results: [] }));
+          `SELECT m.id, m.room, m.message, m.created_at, u.display_name, u.email FROM chat_messages m JOIN users u ON u.id = m.user_id ${whereSql} ORDER BY m.created_at DESC LIMIT ?`
+        ).bind(...params, limit).all().catch(() => ({ results: [] }));
         return json({ messages: results || [] });
+      }
+      if (path === '/api/admin/chat/clear-room' && method === 'DELETE') {
+        const b = await readJson(req);
+        const room = String(b?.room || '').trim();
+        if (!room) return err('invalid', 'حدد اسم الغرفة', 400);
+        const res = await env.DB.prepare('DELETE FROM chat_messages WHERE room = ?').bind(room).run();
+        await logAudit(env, u.id, 'chat_clear_room', 'chat_room', room, { deleted: res?.meta?.changes || 0 });
+        return json({ ok: true, deleted: res?.meta?.changes || 0 });
       }
       const cm = path.match(/^\/api\/admin\/chat\/([^/]+)$/);
       if (cm && method === 'DELETE') {
         await env.DB.prepare('DELETE FROM chat_messages WHERE id = ?').bind(cm[1]).run();
+        await logAudit(env, u.id, 'chat_delete', 'chat_message', cm[1], {});
         return json({ ok: true });
       }
 
@@ -3215,7 +3381,21 @@ self.addEventListener('fetch', (e) => {
       const adIdM = path.match(/^\/api\/admin\/ads\/([^/]+)$/);
       if (adIdM && method === 'PUT') {
         const b = await readJson(req);
-        await env.DB.prepare('UPDATE custom_ads SET is_active = ? WHERE id = ?').bind(b?.isActive ? 1 : 0, adIdM[1]).run();
+        const existing = await env.DB.prepare('SELECT id FROM custom_ads WHERE id = ?').bind(adIdM[1]).first();
+        if (!existing) return err('not_found', 'الإعلان غير موجود', 404);
+        const sets = [];
+        const params = [];
+        if (typeof b?.title === 'string' && b.title.trim()) { sets.push('title = ?'); params.push(b.title.trim().slice(0, 100)); }
+        if (typeof b?.description === 'string') { sets.push('description = ?'); params.push(b.description.slice(0, 260)); }
+        if (typeof b?.placement === 'string' && ALLOWED_AD_PLACEMENTS.has(b.placement)) { sets.push('placement = ?'); params.push(b.placement); }
+        if (typeof b?.ctaText === 'string') { sets.push('cta_text = ?'); params.push(b.ctaText.slice(0, 40)); }
+        if (typeof b?.ctaUrl === 'string') { sets.push('cta_url = ?'); params.push(safeUrl(b.ctaUrl)); }
+        if (typeof b?.imageUrl === 'string') { sets.push('image_url = ?'); params.push(safeUrl(b.imageUrl)); }
+        if (typeof b?.htmlCode === 'string') { sets.push('html_code = ?'); params.push(b.htmlCode.slice(0, 4000)); }
+        if (typeof b?.isActive === 'boolean') { sets.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
+        if (!sets.length) return err('invalid', 'لا توجد حقول للتحديث', 400);
+        await env.DB.prepare(`UPDATE custom_ads SET ${sets.join(', ')} WHERE id = ?`).bind(...params, adIdM[1]).run();
+        await logAudit(env, u.id, 'ad_update', 'custom_ad', adIdM[1], b || {});
         return json({ ok: true });
       }
       if (adIdM && method === 'DELETE') {
@@ -3308,6 +3488,24 @@ self.addEventListener('fetch', (e) => {
         return json({ ok: true, id }, 201);
       }
       const admRwM = path.match(/^\/api\/admin\/rewards\/([^/]+)$/);
+      if (admRwM && method === 'PUT') {
+        const b = await readJson(req);
+        const existing = await env.DB.prepare('SELECT id FROM reward_items WHERE id = ?').bind(admRwM[1]).first();
+        if (!existing) return err('not_found', 'الجائزة غير موجودة', 404);
+        const sets = [];
+        const params = [];
+        if (typeof b?.titleAr === 'string' && b.titleAr.trim()) { sets.push('title_ar = ?'); params.push(b.titleAr.trim().slice(0, 80)); }
+        if (typeof b?.descriptionAr === 'string') { sets.push('description_ar = ?'); params.push(b.descriptionAr.slice(0, 200)); }
+        if (typeof b?.kind === 'string' && ['cosmetic', 'mobile_credit', 'cash_payout', 'vip'].includes(b.kind)) { sets.push('kind = ?'); params.push(b.kind); }
+        if (b?.coinCost !== undefined) { sets.push('coin_cost = ?'); params.push(Math.max(10, Math.floor(Number(b.coinCost || 100)))); }
+        if (b?.mruValue !== undefined) { sets.push('mru_value = ?'); params.push(Math.max(0, Math.floor(Number(b.mruValue || 0)))); }
+        if (b?.stock !== undefined) { sets.push('stock = ?'); params.push(b.stock === '' || b.stock === null ? -1 : Math.floor(Number(b.stock))); }
+        if (typeof b?.isActive === 'boolean') { sets.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
+        if (!sets.length) return err('invalid', 'لا توجد حقول للتحديث', 400);
+        await env.DB.prepare(`UPDATE reward_items SET ${sets.join(', ')} WHERE id = ?`).bind(...params, admRwM[1]).run();
+        await logAudit(env, u.id, 'reward_update', 'reward_item', admRwM[1], b || {});
+        return json({ ok: true });
+      }
       if (admRwM && method === 'DELETE') {
         await env.DB.prepare('DELETE FROM reward_items WHERE id = ?').bind(admRwM[1]).run();
         return json({ ok: true });
@@ -3415,8 +3613,384 @@ self.addEventListener('fetch', (e) => {
         return json({ ok: true, id: sid, devPoolUsd: devPool, platformUsd, distributedDevs: (weights || []).length }, 201);
       }
 
+      // V13: ANALYTICS & TELEMETRY
+      if (path === '/api/admin/analytics' && method === 'GET') {
+        const days = Math.max(1, Math.min(180, Number(url.searchParams.get('days') || 30)));
+        const [seriesRes, topGamesRes, catRes, streaksRes, tgRes, refRes, spinsRes] = await Promise.all([
+          env.DB.prepare(`SELECT day, plays, unique_players, scores_submitted, ad_impressions, revenue_usd FROM daily_stats WHERE game_id = '__all__' ORDER BY day DESC LIMIT ?`).bind(days).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT id, title_ar, category, plays_count, status FROM games WHERE status = 'live' ORDER BY plays_count DESC LIMIT 10`).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT category, COUNT(*) AS games_count, COALESCE(SUM(plays_count), 0) AS total_plays FROM games GROUP BY category ORDER BY total_plays DESC`).all().catch(() => ({ results: [] })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM user_streaks WHERE current_streak > 0`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM telegram_links`).first().catch(() => ({ c: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END), 0) AS verified FROM referrals`).first().catch(() => ({ total: 0, verified: 0 })),
+          env.DB.prepare(`SELECT COUNT(*) AS c FROM daily_spins`).first().catch(() => ({ c: 0 }))
+        ]);
+        return json({
+          days,
+          series: (seriesRes.results || []).reverse(),
+          topGames: topGamesRes.results || [],
+          categories: catRes.results || [],
+          activeStreaks: Number(streaksRes?.c || 0),
+          telegramLinks: Number(tgRes?.c || 0),
+          referrals: { total: Number(refRes?.total || 0), verified: Number(refRes?.verified || 0) },
+          dailySpins: Number(spinsRes?.c || 0)
+        });
+      }
+
+      // V13: COMPRESSION STATS
+      if (path === '/api/admin/compression' && method === 'GET') {
+        const [sumRow, rowsRes] = await Promise.all([
+          env.DB.prepare(`SELECT COUNT(*) AS files, COALESCE(SUM(raw_bytes), 0) AS raw_bytes, COALESCE(SUM(stored_bytes), 0) AS stored_bytes FROM file_compression_stats`).first().catch(() => ({ files: 0, raw_bytes: 0, stored_bytes: 0 })),
+          env.DB.prepare(`SELECT c.*, g.title_ar FROM file_compression_stats c LEFT JOIN games g ON g.id = c.game_id ORDER BY c.created_at DESC LIMIT 60`).all().catch(() => ({ results: [] }))
+        ]);
+        const raw = Number(sumRow?.raw_bytes || 0);
+        const stored = Number(sumRow?.stored_bytes || 0);
+        return json({
+          summary: {
+            files: Number(sumRow?.files || 0),
+            rawBytes: raw,
+            storedBytes: stored,
+            savedBytes: Math.max(0, raw - stored),
+            savedPct: raw > 0 ? Math.round(((raw - stored) / raw) * 1000) / 10 : 0
+          },
+          rows: rowsRes.results || []
+        });
+      }
+
+      // V13: ERROR LOGS
+      if (path === '/api/admin/errors' && method === 'GET') {
+        const resolvedParam = url.searchParams.get('resolved');
+        const gameId = (url.searchParams.get('game_id') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const where = [];
+        const params = [];
+        if (resolvedParam === '0' || resolvedParam === '1') { where.push('e.resolved = ?'); params.push(Number(resolvedParam)); }
+        if (gameId) { where.push('e.game_id = ?'); params.push(gameId); }
+        if (q) { where.push('(e.message LIKE ? OR e.source LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT e.*, g.title_ar FROM game_error_logs e LEFT JOIN games g ON g.id = e.game_id ${whereSql} ORDER BY e.resolved ASC, e.last_seen_at DESC LIMIT 100`
+        ).bind(...params).all().catch(() => ({ results: [] }));
+        return json({ errors: results || [] });
+      }
+      if (path === '/api/admin/errors/resolve-all' && method === 'POST') {
+        const b = await readJson(req).catch(() => ({}));
+        const gameId = String(b?.gameId || '').trim();
+        const res = gameId
+          ? await env.DB.prepare('UPDATE game_error_logs SET resolved = 1 WHERE game_id = ? AND resolved = 0').bind(gameId).run()
+          : await env.DB.prepare('UPDATE game_error_logs SET resolved = 1 WHERE resolved = 0').run();
+        await logAudit(env, u.id, 'errors_resolve_all', 'game_error_logs', gameId || 'all', { resolved: res?.meta?.changes || 0 });
+        return json({ ok: true, resolved: res?.meta?.changes || 0 });
+      }
+      const errResM = path.match(/^\/api\/admin\/errors\/([^/]+)\/resolve$/);
+      if (errResM && method === 'PUT') {
+        await env.DB.prepare('UPDATE game_error_logs SET resolved = 1 WHERE id = ?').bind(errResM[1]).run();
+        await logAudit(env, u.id, 'error_resolve', 'game_error_logs', errResM[1], {});
+        return json({ ok: true });
+      }
+
+      // V13: ANTI-CHEAT SCORES
+      if (path === '/api/admin/scores' && method === 'GET') {
+        const gameId = (url.searchParams.get('game_id') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 60)));
+        const where = [];
+        const params = [];
+        if (gameId) { where.push('s.game_id = ?'); params.push(gameId); }
+        if (q) { where.push('(u.display_name LIKE ? OR u.email LIKE ? OR g.title_ar LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT s.*, g.title_ar, u.display_name, u.email FROM game_best_scores s LEFT JOIN games g ON g.id = s.game_id LEFT JOIN users u ON u.id = s.user_id ${whereSql} ORDER BY s.score DESC LIMIT ?`
+        ).bind(...params, limit).all().catch(() => ({ results: [] }));
+        return json({ scores: results || [] });
+      }
+      const scoreM = path.match(/^\/api\/admin\/scores\/([^/]+)\/([^/]+)$/);
+      if (scoreM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM game_best_scores WHERE game_id = ? AND user_id = ?').bind(scoreM[1], scoreM[2]).run();
+        await logAudit(env, u.id, 'score_delete', 'game_best_score', `${scoreM[1]}:${scoreM[2]}`, {});
+        return json({ ok: true });
+      }
+      if (scoreM && method === 'PUT') {
+        const b = await readJson(req);
+        const verified = b?.verified ? 1 : 0;
+        await env.DB.prepare('UPDATE game_best_scores SET verified = ? WHERE game_id = ? AND user_id = ?').bind(verified, scoreM[1], scoreM[2]).run();
+        await logAudit(env, u.id, 'score_update', 'game_best_score', `${scoreM[1]}:${scoreM[2]}`, { verified });
+        return json({ ok: true });
+      }
+
+      // V13: RATINGS MODERATION
+      if (path === '/api/admin/ratings' && method === 'GET') {
+        const gameId = (url.searchParams.get('game_id') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const where = [];
+        const params = [];
+        if (gameId) { where.push('r.game_id = ?'); params.push(gameId); }
+        if (q) { where.push('(r.comment LIKE ? OR u.display_name LIKE ? OR g.title_ar LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT r.*, g.title_ar, u.display_name, u.email FROM game_ratings r LEFT JOIN games g ON g.id = r.game_id LEFT JOIN users u ON u.id = r.user_id ${whereSql} ORDER BY r.updated_at DESC LIMIT 80`
+        ).bind(...params).all().catch(() => ({ results: [] }));
+        return json({ ratings: results || [] });
+      }
+      const ratM = path.match(/^\/api\/admin\/ratings\/([^/]+)\/([^/]+)$/);
+      if (ratM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM game_ratings WHERE game_id = ? AND user_id = ?').bind(ratM[1], ratM[2]).run();
+        await logAudit(env, u.id, 'rating_delete', 'game_rating', `${ratM[1]}:${ratM[2]}`, {});
+        return json({ ok: true });
+      }
+
+      // V13: BANNED WORDS
+      if (path === '/api/admin/banned-words' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM banned_words ORDER BY created_at DESC LIMIT 200').all().catch(() => ({ results: [] }));
+        return json({ words: results || [] });
+      }
+      if (path === '/api/admin/banned-words' && method === 'POST') {
+        const b = await readJson(req);
+        const word = String(b?.word || '').trim().toLowerCase().slice(0, 80);
+        const action = ['block', 'mask'].includes(b?.action) ? b.action : 'block';
+        if (!word) return err('invalid', 'أدخل الكلمة المراد حظرها', 400);
+        const id = 'bw_' + uid().slice(0, 8);
+        try {
+          await env.DB.prepare('INSERT INTO banned_words (id, word, action, created_at) VALUES (?, ?, ?, ?)').bind(id, word, action, nowSec()).run();
+        } catch (_) {
+          return err('duplicate', 'الكلمة موجودة مسبقاً', 409);
+        }
+        await logAudit(env, u.id, 'banned_word_add', 'banned_word', id, { word, action });
+        return json({ ok: true, id }, 201);
+      }
+      const bwM = path.match(/^\/api\/admin\/banned-words\/([^/]+)$/);
+      if (bwM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM banned_words WHERE id = ?').bind(bwM[1]).run();
+        await logAudit(env, u.id, 'banned_word_delete', 'banned_word', bwM[1], {});
+        return json({ ok: true });
+      }
+
+      // V13: COIN TRANSACTIONS
+      if (path === '/api/admin/transactions' && method === 'GET') {
+        const kind = (url.searchParams.get('kind') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 80)));
+        const where = [];
+        const params = [];
+        if (kind) { where.push('t.kind = ?'); params.push(kind); }
+        if (q) { where.push('(t.note LIKE ? OR u.display_name LIKE ? OR u.email LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT t.*, u.display_name, u.email FROM coin_transactions t LEFT JOIN users u ON u.id = t.user_id ${whereSql} ORDER BY t.created_at DESC LIMIT ?`
+        ).bind(...params, limit).all().catch(() => ({ results: [] }));
+        return json({ transactions: results || [] });
+      }
+
+      // V13: REFERRALS
+      if (path === '/api/admin/referrals' && method === 'GET') {
+        const verParam = url.searchParams.get('verified');
+        const whereSql = (verParam === '0' || verParam === '1') ? `WHERE r.verified = ${Number(verParam)}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT r.*, inv.display_name AS inviter_name, inv.email AS inviter_email, ite.display_name AS invitee_name, ite.email AS invitee_email
+           FROM referrals r
+           LEFT JOIN users inv ON inv.id = r.inviter_id
+           LEFT JOIN users ite ON ite.id = r.invitee_id
+           ${whereSql} ORDER BY r.created_at DESC LIMIT 100`
+        ).all().catch(() => ({ results: [] }));
+        return json({ referrals: results || [] });
+      }
+      const refM = path.match(/^\/api\/admin\/referrals\/([^/]+)$/);
+      if (refM && method === 'PUT') {
+        const b = await readJson(req);
+        const verified = b?.verified ? 1 : 0;
+        const ts = verified ? nowSec() : null;
+        await env.DB.prepare('UPDATE referrals SET verified = ?, verified_at = ? WHERE invitee_id = ?').bind(verified, ts, refM[1]).run();
+        await logAudit(env, u.id, 'referral_update', 'referral', refM[1], { verified });
+        return json({ ok: true });
+      }
+
+      // V13: GAME TIPS
+      if (path === '/api/admin/tips' && method === 'GET') {
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 60)));
+        const { results } = await env.DB.prepare(
+          `SELECT t.*, g.title_ar, u.display_name AS sender_name, d.display_name AS developer_name
+           FROM game_tips t
+           LEFT JOIN games g ON g.id = t.game_id
+           LEFT JOIN users u ON u.id = t.user_id
+           LEFT JOIN users d ON d.id = t.developer_id
+           ORDER BY t.created_at DESC LIMIT ?`
+        ).bind(limit).all().catch(() => ({ results: [] }));
+        return json({ tips: results || [] });
+      }
+
+      // V13: PROMO CODES
+      if (path === '/api/admin/promos' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM promo_codes ORDER BY created_at DESC LIMIT 100').all().catch(() => ({ results: [] }));
+        return json({ promos: results || [] });
+      }
+      if (path === '/api/admin/promos' && method === 'POST') {
+        const b = await readJson(req);
+        const code = String(b?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+        if (!code) return err('invalid', 'أدخل رمز ترويجي صالح', 400);
+        const rewardType = ['coins', 'xp'].includes(b?.rewardType) ? b.rewardType : 'coins';
+        const rewardValue = Math.max(1, Math.min(100000, Math.floor(Number(b?.rewardValue || 50))));
+        const maxUses = Math.max(1, Math.floor(Number(b?.maxUses || 100)));
+        const expiresAt = b?.expiresAt ? Math.floor(Number(b.expiresAt)) : null;
+        const note = String(b?.note || '').slice(0, 200);
+        const id = 'pr_' + uid().slice(0, 8);
+        try {
+          await env.DB.prepare(
+            `INSERT INTO promo_codes (id, code, reward_type, reward_value, max_uses, used_count, is_active, expires_at, note, created_at)
+             VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`
+          ).bind(id, code, rewardType, rewardValue, maxUses, expiresAt, note, nowSec()).run();
+        } catch (_) {
+          return err('duplicate', 'هذا الرمز موجود مسبقاً', 409);
+        }
+        await logAudit(env, u.id, 'promo_create', 'promo_code', id, { code, rewardType, rewardValue, maxUses });
+        return json({ ok: true, id }, 201);
+      }
+      const promoM = path.match(/^\/api\/admin\/promos\/([^/]+)$/);
+      if (promoM && method === 'PUT') {
+        const b = await readJson(req);
+        const sets = [];
+        const params = [];
+        if (b?.rewardValue !== undefined) { sets.push('reward_value = ?'); params.push(Math.max(1, Math.floor(Number(b.rewardValue)))); }
+        if (b?.maxUses !== undefined) { sets.push('max_uses = ?'); params.push(Math.max(1, Math.floor(Number(b.maxUses)))); }
+        if (typeof b?.isActive === 'boolean') { sets.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
+        if (typeof b?.note === 'string') { sets.push('note = ?'); params.push(b.note.slice(0, 200)); }
+        if (!sets.length) return err('invalid', 'لا توجد حقول للتحديث', 400);
+        await env.DB.prepare(`UPDATE promo_codes SET ${sets.join(', ')} WHERE id = ?`).bind(...params, promoM[1]).run();
+        await logAudit(env, u.id, 'promo_update', 'promo_code', promoM[1], b || {});
+        return json({ ok: true });
+      }
+      if (promoM && method === 'DELETE') {
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM promo_redemptions WHERE promo_id = ?').bind(promoM[1]),
+          env.DB.prepare('DELETE FROM promo_codes WHERE id = ?').bind(promoM[1])
+        ]);
+        await logAudit(env, u.id, 'promo_delete', 'promo_code', promoM[1], {});
+        return json({ ok: true });
+      }
+
+      // V13: ANNOUNCEMENTS
+      if (path === '/api/admin/announcements' && method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT * FROM announcements ORDER BY created_at DESC LIMIT 60').all().catch(() => ({ results: [] }));
+        return json({ announcements: results || [] });
+      }
+      if (path === '/api/admin/announcements' && method === 'POST') {
+        const b = await readJson(req);
+        const title = String(b?.title || '').trim().slice(0, 120);
+        if (!title) return err('invalid', 'أدخل عنوان الإعلان', 400);
+        const kind = ['info', 'warning', 'success', 'promo'].includes(b?.kind) ? b.kind : 'info';
+        const ts = nowSec();
+        const startsAt = b?.startsAt ? Math.floor(Number(b.startsAt)) : ts;
+        const endsAt = b?.endsAt ? Math.floor(Number(b.endsAt)) : null;
+        const id = 'ann_' + uid().slice(0, 8);
+        await env.DB.prepare(
+          `INSERT INTO announcements (id, title, body, kind, link, is_active, starts_at, ends_at, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`
+        ).bind(id, title, String(b?.body || '').slice(0, 400), kind, safeUrl(b?.link || ''), startsAt, endsAt, ts).run();
+        await logAudit(env, u.id, 'announcement_create', 'announcement', id, { title, kind });
+        return json({ ok: true, id }, 201);
+      }
+      const annM = path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+      if (annM && method === 'PUT') {
+        const b = await readJson(req);
+        const sets = [];
+        const params = [];
+        if (typeof b?.title === 'string' && b.title.trim()) { sets.push('title = ?'); params.push(b.title.trim().slice(0, 120)); }
+        if (typeof b?.body === 'string') { sets.push('body = ?'); params.push(b.body.slice(0, 400)); }
+        if (typeof b?.kind === 'string' && ['info', 'warning', 'success', 'promo'].includes(b.kind)) { sets.push('kind = ?'); params.push(b.kind); }
+        if (typeof b?.link === 'string') { sets.push('link = ?'); params.push(safeUrl(b.link)); }
+        if (typeof b?.isActive === 'boolean') { sets.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
+        if (!sets.length) return err('invalid', 'لا توجد حقول للتحديث', 400);
+        await env.DB.prepare(`UPDATE announcements SET ${sets.join(', ')} WHERE id = ?`).bind(...params, annM[1]).run();
+        await logAudit(env, u.id, 'announcement_update', 'announcement', annM[1], b || {});
+        return json({ ok: true });
+      }
+      if (annM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM announcements WHERE id = ?').bind(annM[1]).run();
+        await logAudit(env, u.id, 'announcement_delete', 'announcement', annM[1], {});
+        return json({ ok: true });
+      }
+
+      // V13: ADMIN NOTES
+      if (path === '/api/admin/notes' && method === 'GET') {
+        const targetType = (url.searchParams.get('target_type') || '').trim();
+        const targetId = (url.searchParams.get('target_id') || '').trim();
+        const where = [];
+        const params = [];
+        if (targetType) { where.push('n.target_type = ?'); params.push(targetType); }
+        if (targetId) { where.push('n.target_id = ?'); params.push(targetId); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT n.*, a.email AS author_email FROM admin_notes n LEFT JOIN users a ON a.id = n.author_id ${whereSql} ORDER BY n.created_at DESC LIMIT 60`
+        ).bind(...params).all().catch(() => ({ results: [] }));
+        return json({ notes: results || [] });
+      }
+      if (path === '/api/admin/notes' && method === 'POST') {
+        const b = await readJson(req);
+        const targetType = String(b?.targetType || '').trim().slice(0, 32);
+        const targetId = String(b?.targetId || '').trim().slice(0, 80);
+        const note = String(b?.note || '').trim().slice(0, 600);
+        if (!targetType || !targetId || !note) return err('invalid', 'البيانات غير مكتملة', 400);
+        const id = 'nt_' + uid().slice(0, 8);
+        await env.DB.prepare('INSERT INTO admin_notes (id, target_type, target_id, author_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, targetType, targetId, u.id, note, nowSec()).run();
+        return json({ ok: true, id }, 201);
+      }
+      const noteM = path.match(/^\/api\/admin\/notes\/([^/]+)$/);
+      if (noteM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM admin_notes WHERE id = ?').bind(noteM[1]).run();
+        return json({ ok: true });
+      }
+
+      // V13: SYSTEM HEALTH, CACHE PURGE & SESSION CLEANUP
+      if (path === '/api/admin/health' && method === 'GET') {
+        const ts = nowSec();
+        const tables = ['users', 'games', 'game_versions', 'game_best_scores', 'chat_messages', 'game_reports', 'game_error_logs', 'audit_logs', 'coin_transactions', 'auth_sessions', 'rate_limits'];
+        const counts = {};
+        await Promise.all(tables.map(async (t) => {
+          const r = await env.DB.prepare(`SELECT COUNT(*) AS c FROM ${t}`).first().catch(() => ({ c: 0 }));
+          counts[t] = Number(r?.c || 0);
+        }));
+        const [expiredSess, maint] = await Promise.all([
+          env.DB.prepare('SELECT COUNT(*) AS c FROM auth_sessions WHERE expires_at <= ?').bind(ts).first().catch(() => ({ c: 0 })),
+          isMaintenanceOn(env)
+        ]);
+        return json({
+          ok: true,
+          maintenanceMode: Boolean(maint),
+          tables: counts,
+          expiredSessions: Number(expiredSess?.c || 0),
+          rateLimitsCount: counts.rate_limits || 0,
+          checkedAt: ts
+        });
+      }
+      if (path === '/api/admin/cache/purge' && method === 'POST') {
+        await invalidateCatalogCache(env);
+        await logAudit(env, u.id, 'cache_purge', 'system', 'catalog', {});
+        return json({ ok: true });
+      }
+      if (path === '/api/admin/sessions/cleanup' && method === 'POST') {
+        const ts = nowSec();
+        const [sRes, rRes] = await Promise.all([
+          env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').bind(ts).run().catch(() => ({ meta: { changes: 0 } })),
+          env.DB.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').bind(ts).run().catch(() => ({ meta: { changes: 0 } }))
+        ]);
+        const deletedSessions = sRes?.meta?.changes || 0;
+        const deletedRateLimits = rRes?.meta?.changes || 0;
+        await logAudit(env, u.id, 'sessions_cleanup', 'system', 'cleanup', { deletedSessions, deletedRateLimits });
+        return json({ ok: true, deletedSessions, deletedRateLimits });
+      }
+
+      // ENHANCED AUDIT LOGS
       if (path === '/api/admin/audit' && method === 'GET') {
-        const { results } = await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 40').all().catch(() => ({ results: [] }));
+        const action = (url.searchParams.get('action') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 60)));
+        const where = [];
+        const params = [];
+        if (action) { where.push('a.action LIKE ?'); params.push(`%${action}%`); }
+        if (q) { where.push('(a.target_id LIKE ? OR a.details_json LIKE ? OR u.email LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const { results } = await env.DB.prepare(
+          `SELECT a.*, u.email AS actor_email FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id ${whereSql} ORDER BY a.created_at DESC LIMIT ?`
+        ).bind(...params, limit).all().catch(() => ({ results: [] }));
         return json({ logs: results || [] });
       }
     }
