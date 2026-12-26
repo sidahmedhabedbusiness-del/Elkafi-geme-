@@ -76,6 +76,13 @@ export function renderAccountPage() {
       </div>
 
       <section class="tab-panel" id="tab-rewards">
+        <div class="card" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <strong style="display:block;font-size:14.5px;">🎡 عجلة الحظ اليومية</strong>
+            <div style="font-size:12px;color:var(--muted);" id="spinStatusText">لفة مجانية واحدة يومياً لربح XP أو كوينز!</div>
+          </div>
+          <button class="btn btn-primary btn-sm" type="button" id="spinBtn">لف العجلة</button>
+        </div>
         <div class="grid-2" style="margin-bottom:12px;">
           <div class="card">
             <div style="font-size:12px;color:var(--muted);">رصيد الكافي كوينز</div>
@@ -480,6 +487,30 @@ export function renderAccountPage() {
           loadWalletAndRewards();
         } catch (err) { window.ekgToast(err.message); }
       });
+      async function loadSpin() {
+        try {
+          const s = await window.ekgApi('/api/account/spin');
+          if (s.spunToday && s.prize) {
+            $('spinStatusText').textContent = 'ربحت اليوم: ' + s.prize.label + ' — عد غداً للفة جديدة!';
+            $('spinBtn').textContent = 'تمت اللفة ✓';
+            $('spinBtn').disabled = true;
+            $('spinBtn').className = 'btn btn-soft btn-sm';
+          }
+        } catch {}
+      }
+      $('spinBtn').addEventListener('click', async () => {
+        $('spinBtn').disabled = true;
+        try {
+          const r = await window.ekgApi('/api/account/spin', { method: 'POST' });
+          window.ekgToast('🎉 مبروك! ربحت ' + r.prize.label);
+          loadSpin();
+          loadWalletAndRewards();
+        } catch (err) {
+          window.ekgToast(err.message);
+          loadSpin();
+        }
+      });
+      loadSpin();
       loadWalletAndRewards();
 
       // V7: Active Tournaments & Social Follows

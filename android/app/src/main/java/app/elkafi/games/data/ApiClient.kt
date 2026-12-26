@@ -489,6 +489,30 @@ class ApiClient(private val store: LocalStore) {
         }
     }
 
+    suspend fun getLatestAppUpdate(): AppUpdateInfo {
+        val o = call("GET", "/api/app/latest")
+        return AppUpdateInfo(
+            versionCode = o.optInt("versionCode", 1),
+            versionName = o.optString("versionName", "1.0.0"),
+            downloadUrl = o.optString("downloadUrl", ""),
+            releaseNotesAr = o.optString("releaseNotesAr", "")
+        )
+    }
+
+    suspend fun getSpinState(): SpinState {
+        val o = call("GET", "/api/account/spin")
+        val p = if (o.isNull("prize")) null else o.optJSONObject("prize")
+        return SpinState(
+            spunToday = o.optBoolean("spunToday", false),
+            prizeLabel = p?.optString("label", "").orEmpty()
+        )
+    }
+
+    suspend fun doDailySpin(): String {
+        val o = call("POST", "/api/account/spin")
+        return o.optJSONObject("prize")?.optString("label", "+15 XP") ?: "+15 XP"
+    }
+
     suspend fun getAccountStreak(): Int {
         return runCatching {
             val o = call("GET", "/api/account/stats")

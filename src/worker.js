@@ -143,6 +143,7 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS developer_confirmed_earnings (id TEXT PRIMARY KEY, developer_id TEXT NOT NULL, settlement_id TEXT NOT NULL, amount_usd REAL NOT NULL DEFAULT 0, source_type TEXT NOT NULL DEFAULT 'settlement', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS game_tips (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, developer_id TEXT NOT NULL, user_id TEXT NOT NULL, coins_amount INTEGER NOT NULL, dev_coins INTEGER NOT NULL, fee_coins INTEGER NOT NULL, created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_cosmetics (user_id TEXT NOT NULL, item_id TEXT NOT NULL, title_ar TEXT NOT NULL, equipped INTEGER NOT NULL DEFAULT 1, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, item_id))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS daily_spins (user_id TEXT NOT NULL, day TEXT NOT NULL, prize_type TEXT NOT NULL, prize_value INTEGER NOT NULL, prize_label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, day))`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_frame_gold', 'إطار البطل الذهبي', 'إطار ذهبي أنيق يظهر في ملفك الشخصي', 'cosmetic', 80, 0, -1, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_title_legend', 'لقب: أسطورة الكافي', 'لقب حصري للمنافسين الأوائل', 'cosmetic', 150, 0, -1, 1, 1766094647)`),
       env.DB.prepare(`INSERT OR IGNORE INTO reward_items (id, title_ar, description_ar, kind, coin_cost, mru_value, stock, is_active, created_at) VALUES ('rw_credit_50', 'رصيد إنترنت 50 MRU', 'موريتل أو ماتل أو شنقيتل (مراجعة خلال 24 ساعة)', 'mobile_credit', 250, 50, 20, 1, 1766094647)`),
@@ -1082,7 +1083,17 @@ self.addEventListener('fetch', (e) => {
 
     // HEALTH
     if (path === '/api/health') {
-      return json({ ok: true, service: 'elkafi-games-v11', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+      return json({ ok: true, service: 'elkafi-games-v12', d1: Boolean(env.DB), r2: Boolean(env.GAMES_BUCKET), kv: Boolean(env.CACHE), ai: Boolean(env.AI) });
+    }
+
+    // V12: ANDROID IN-APP UPDATE CHECKER
+    if (path === '/api/app/latest' && method === 'GET') {
+      return json({
+        versionCode: 2,
+        versionName: '1.2.0',
+        downloadUrl: 'https://github.com/sidahmedhabedbusiness-del/Elkafi-geme-/releases/download/android-latest/ElkafiGames-android.apk',
+        releaseNotesAr: 'عجلة الحظ اليومية، وضع توفير البيانات، فحص التحديثات التلقائي، وإشعارات البطولات في الخلفية.'
+      });
     }
 
     // PUBLIC FEATURES & FLAGS
@@ -1431,6 +1442,45 @@ self.addEventListener('fetch', (e) => {
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
       await env.DB.prepare('DELETE FROM telegram_links WHERE user_id = ?').bind(u.id).run().catch(() => {});
       return json({ ok: true });
+    }
+
+    // V12: DAILY LUCKY SPIN (once per UTC day, server-authoritative RNG)
+    if (path === '/api/account/spin' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const day = todayStr();
+      const row = await env.DB.prepare('SELECT prize_type, prize_value, prize_label FROM daily_spins WHERE user_id = ? AND day = ?').bind(u.id, day).first().catch(() => null);
+      return json({
+        spunToday: Boolean(row),
+        prize: row ? { type: row.prize_type, value: row.prize_value, label: row.prize_label } : null
+      });
+    }
+    if (path === '/api/account/spin' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const day = todayStr();
+      const ex = await env.DB.prepare('SELECT 1 FROM daily_spins WHERE user_id = ? AND day = ?').bind(u.id, day).first().catch(() => null);
+      if (ex) return err('already_spun', 'استخدمت لفتك اليومية بالفعل — عد غداً!', 400);
+      const pool = [
+        { type: 'xp', value: 15, label: '+15 XP' },
+        { type: 'xp', value: 25, label: '+25 XP' },
+        { type: 'coins', value: 5, label: '+5 كوينز' },
+        { type: 'coins', value: 10, label: '+10 كوينز' },
+        { type: 'xp', value: 40, label: '+40 XP' },
+        { type: 'coins', value: 15, label: '+15 كوينز' }
+      ];
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      const pick = pool[arr[0] % pool.length];
+      await env.DB.prepare(
+        `INSERT INTO daily_spins (user_id, day, prize_type, prize_value, prize_label, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(u.id, day, pick.type, pick.value, pick.label, nowSec()).run();
+      if (pick.type === 'coins') {
+        await creditCoins(env, u.id, pick.value, 'daily_spin', day, `عجلة الحظ اليومية: ${pick.label}`);
+      } else {
+        await env.DB.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(pick.value, u.id).run().catch(() => {});
+      }
+      return json({ ok: true, prize: pick, coinsBalance: await getWalletBalance(env, u.id) });
     }
 
     // V10: COINS WALLET, REFERRALS & REWARDS STORE

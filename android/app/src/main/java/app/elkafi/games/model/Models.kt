@@ -206,6 +206,18 @@ data class AdDeliveryResult(
     val ad: ActiveAd?
 )
 
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val downloadUrl: String,
+    val releaseNotesAr: String
+)
+
+data class SpinState(
+    val spunToday: Boolean,
+    val prizeLabel: String
+)
+
 data class DownloadProgress(
     val gameId: String,
     val downloadedBytes: Long,

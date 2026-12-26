@@ -129,6 +129,7 @@ fun AccountScreen(
     var redeemTarget by remember { mutableStateOf<RewardItem?>(null) }
     var redeemDest by remember { mutableStateOf("") }
     var redeemMethod by remember { mutableStateOf("bankily") }
+    var spinState by remember { mutableStateOf<SpinState?>(null) }
 
     fun refreshAccount() {
         scope.launch {
@@ -138,6 +139,7 @@ fun AccountScreen(
             runCatching { api.getNotifications() }.onSuccess { notifs = it }
             runCatching { api.getWallet() }.onSuccess { wallet = it }
             runCatching { api.getRewards() }.onSuccess { rewards = it }
+            runCatching { api.getSpinState() }.onSuccess { spinState = it }
         }
     }
 
@@ -306,6 +308,43 @@ fun AccountScreen(
 
             1 -> {
                 item {
+                    val sp = spinState
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, Gold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("🎡 عجلة الحظ اليومية", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                            Text(
+                                if (sp?.spunToday == true) "ربحت اليوم: ${sp.prizeLabel}" else "لفة مجانية يومياً لربح XP أو كوينز!",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            enabled = sp?.spunToday != true,
+                            onClick = {
+                                scope.launch {
+                                    runCatching { api.doDailySpin() }
+                                        .onSuccess { prize ->
+                                            onToast("🎉 مبروك! ربحت $prize")
+                                            refreshAccount()
+                                        }
+                                        .onFailure { onToast(it.message ?: "تعذر تنفيذ اللفة") }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF0A0D14)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text(if (sp?.spunToday == true) "تمت ✓" else "لف", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                item {
                     val w = wallet
                     Column(
                         modifier = Modifier
@@ -451,6 +490,22 @@ fun AccountScreen(
                         }
                         HorizontalDivider()
                         val appRef = ctx.applicationContext as? app.elkafi.games.ElkafiApp
+                        var liteOn by remember { mutableStateOf(appRef?.store?.liteMode ?: false) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("وضع توفير البيانات الفائق (Lite)", fontWeight = FontWeight.Bold)
+                                Text("يخفي صور الأغلفة لتسريع التصفح على 3G/4G", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = liteOn,
+                                onCheckedChange = { enabled ->
+                                    liteOn = enabled
+                                    appRef?.store?.liteMode = enabled
+                                    onToast(if (enabled) "تم تفعيل وضع Lite — أعد فتح الرئيسية للتطبيق" else "تم إيقاف وضع Lite")
+                                }
+                            )
+                        }
+                        HorizontalDivider()
                         var bgNotifs by remember { mutableStateOf(appRef?.store?.notificationsEnabled ?: true) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {

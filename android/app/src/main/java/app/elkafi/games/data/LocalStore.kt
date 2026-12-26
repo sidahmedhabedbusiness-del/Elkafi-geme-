@@ -35,6 +35,10 @@ class LocalStore(private val context: Context) {
         get() = prefs.getBoolean("notifications_enabled", true)
         set(value) = prefs.edit().putBoolean("notifications_enabled", value).apply()
 
+    var liteMode: Boolean
+        get() = prefs.getBoolean("lite_mode", false)
+        set(value) = prefs.edit().putBoolean("lite_mode", value).apply()
+
     fun getSeenIds(bucket: String): MutableSet<String> =
         (prefs.getStringSet("seen_$bucket", emptySet()) ?: emptySet()).toMutableSet()
 

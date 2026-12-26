@@ -48,6 +48,8 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
 
     var darkTheme by remember { mutableStateOf(app.store.darkTheme) }
     var wifiOnly by remember { mutableStateOf(app.store.wifiOnlyDownloads) }
+    var liteMode by remember { mutableStateOf(app.store.liteMode) }
+    var updateInfo by remember { mutableStateOf<app.elkafi.games.model.AppUpdateInfo?>(null) }
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var games by remember { mutableStateOf(app.store.getCachedCatalog()) }
     var featuredId by remember { mutableStateOf(app.store.featuredGameId) }
@@ -116,12 +118,45 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
         }
     }
 
-    LaunchedEffect(Unit) { refreshCatalog() }
+    LaunchedEffect(Unit) {
+        refreshCatalog()
+        runCatching { app.api.getLatestAppUpdate() }.onSuccess { info ->
+            if (info.versionCode > BuildConfig.VERSION_CODE && info.downloadUrl.startsWith("https://")) {
+                updateInfo = info
+            }
+        }
+    }
 
     val downloadedMap = remember(downloaded) { downloaded.associateBy { it.gameId } }
 
     ElkafiTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            updateInfo?.let { upd ->
+                AlertDialog(
+                    onDismissRequest = { updateInfo = null },
+                    title = { Text("تحديث جديد متاح (${upd.versionName})") },
+                    text = { Text(upd.releaseNotesAr.ifBlank { "يتوفر إصدار أحدث من تطبيق الكافي للألعاب." }) },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                updateInfo = null
+                                runCatching {
+                                    ctx.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(upd.downloadUrl)
+                                        )
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = androidx.compose.ui.graphics.Color(0xFF0A0D14))
+                        ) { Text("تنزيل التحديث") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { updateInfo = null }) { Text("لاحقاً") }
+                    }
+                )
+            }
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
                 containerColor = MaterialTheme.colorScheme.background,
@@ -166,7 +201,7 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                             isLoading = loading,
                             isOfflineBanner = offlineMode,
                             darkTheme = darkTheme,
-                            resolveCover = { app.api.resolveMediaUrl(it) },
+                            resolveCover = { if (liteMode) null else app.api.resolveMediaUrl(it) },
                             onToggleTheme = { darkTheme = !darkTheme; app.store.darkTheme = darkTheme },
                             onRefresh = { refreshCatalog() },
                             onOpenGame = { selectedGame = it },
