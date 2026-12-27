@@ -1358,6 +1358,95 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true, displayName: name, display_name: name });
     }
 
+    // ACCOUNT DELETION (5-second temporary signed/hashed token via email)
+    if (path === '/api/account/delete-request' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const rl = await rateLimit(env, `delreq:${u.id}`, 5, 60);
+      if (!rl.ok) return err('rate_limited', 'حاول مجدداً بعد دقيقة', 429);
+      const ts = nowSec();
+      const expiresAt = ts + 5; // 5-second expiry as requested
+      const rawToken = toHex(crypto.getRandomValues(new Uint8Array(24)));
+      const tokenHash = await sha256Hex(rawToken + (env.SESSION_PEPPER || ''));
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS account_deletion_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          used_at INTEGER,
+          created_at INTEGER NOT NULL
+        )`
+      ).run();
+      await env.DB.prepare('DELETE FROM account_deletion_tokens WHERE user_id = ?').bind(u.id).run();
+      await env.DB.prepare(
+        'INSERT INTO account_deletion_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      ).bind(tokenHash, u.id, expiresAt, ts).run();
+
+      const confirmUrl = `${portalOrigin}/api/account/delete-confirm?token=${encodeURIComponent(rawToken)}`;
+      let emailed = false;
+      const resendKey = env.RESEND_API_KEY || await getSetting(env, 'resend_api_key', '');
+      const fromEmail = env.FROM_EMAIL || await getSetting(env, 'from_email', 'noreply@elkafi.app');
+      if (resendKey && u.email && !String(u.email).endsWith('@telegram.elkafi.app')) {
+        try {
+          const mailRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: fromEmail,
+              to: [u.email],
+              subject: 'تأكيد حذف حسابك — الكافي للألعاب',
+              html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;line-height:1.7;"><h2>تأكيد حذف الحساب</h2><p>تم طلب حذف حسابك في <strong>الكافي للألعاب</strong>.</p><p>هذا الرابط مشفّر ومؤقت وصالح لمدة <strong>5 ثوانٍ</strong> فقط:</p><p><a href="${escHtml(confirmUrl)}" style="display:inline-block;padding:10px 18px;background:#e11d48;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">تأكيد حذف الحساب نهائياً</a></p><p>إذا لم تطلب ذلك، تجاهل هذه الرسالة.</p></div>`
+            })
+          });
+          emailed = mailRes.ok;
+        } catch {}
+      }
+      return json({
+        ok: true,
+        emailed,
+        expiresInSec: 5,
+        message: emailed
+          ? 'تم إرسال رابط حذف الحساب المؤقت (5 ثوانٍ) إلى بريدك الإلكتروني.'
+          : 'تم إنشاء الرابط المشفّر (5 ثوانٍ). لإرساله تلقائياً بالإيميل أضف RESEND_API_KEY في الإعدادات.'
+      });
+    }
+
+    if (path === '/api/account/delete-confirm' && (method === 'GET' || method === 'POST')) {
+      const urlObj = new URL(req.url);
+      let rawToken = urlObj.searchParams.get('token') || '';
+      if (!rawToken && method === 'POST') {
+        const b = await readJson(req);
+        rawToken = String(b?.token || '');
+      }
+      if (!rawToken || rawToken.length < 24) {
+        return method === 'GET'
+          ? html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>رابط غير صالح</h2><a href="/account" style="color:#ff4d00;">العودة للحساب</a></body></html>', 400)
+          : err('invalid_token', 'رابط الحذف غير صالح', 400);
+      }
+      const tokenHash = await sha256Hex(rawToken + (env.SESSION_PEPPER || ''));
+      const ts = nowSec();
+      const row = await env.DB.prepare(
+        'SELECT token_hash, user_id, expires_at, used_at FROM account_deletion_tokens WHERE token_hash = ? LIMIT 1'
+      ).bind(tokenHash).first().catch(() => null);
+      if (!row || row.used_at || row.expires_at < ts) {
+        return method === 'GET'
+          ? html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>انتهت صلاحية رابط الحذف (5 ثوانٍ) أو تم استخدامه مسبقاً</h2><a href="/account" style="color:#ff4d00;">العودة للحساب</a></body></html>', 410)
+          : err('expired', 'انتهت صلاحية رابط الحذف (5 ثوانٍ) أو تم استخدامه', 410);
+      }
+      await env.DB.batch([
+        env.DB.prepare('UPDATE account_deletion_tokens SET used_at = ? WHERE token_hash = ?').bind(ts, tokenHash),
+        env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(row.user_id),
+        env.DB.prepare('DELETE FROM auth_credentials WHERE user_id = ?').bind(row.user_id),
+        env.DB.prepare('DELETE FROM telegram_links WHERE user_id = ?').bind(row.user_id),
+        env.DB.prepare('DELETE FROM users WHERE id = ?').bind(row.user_id)
+      ]);
+      const clearCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+      if (method === 'GET') {
+        return html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>✅ تم حذف حسابك بنجاح</h2><p>تمت إزالة بياناتك وجلساتك بالكامل.</p><a href="/home" style="color:#ff4d00;">العودة للرئيسية</a></body></html>', 200, { 'Set-Cookie': clearCookie });
+      }
+      return json({ ok: true, deleted: true }, 200, { 'Set-Cookie': clearCookie });
+    }
+
     if (path === '/api/account/password' && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);

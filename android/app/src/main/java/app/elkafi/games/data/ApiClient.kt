@@ -128,6 +128,11 @@ class ApiClient(private val store: LocalStore) {
         return user
     }
 
+    suspend fun requestAccountDeletion(): String {
+        val res = call("POST", "/api/account/delete-request", JSONObject())
+        return res.optString("message", "تم إنشاء رابط حذف الحساب المؤقت (5 ثوانٍ)")
+    }
+
     suspend fun register(displayName: String, email: String, password: String): UserProfile {
         val res = call(
             "POST",
