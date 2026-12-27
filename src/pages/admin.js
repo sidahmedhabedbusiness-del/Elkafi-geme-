@@ -527,6 +527,10 @@ export function renderAdminPage() {
                 </div>
                 <div class="field"><label>Telegram Chat ID لقناة/مجموعة البطولات (اختياري)</label><input class="input" id="setTgTrnChat" dir="ltr" placeholder="@your_channel أو -100..." /></div>
                 <div class="field"><label>Google Client ID (لتسجيل الدخول بحساب Google)</label><input class="input" id="setGoogleClientId" dir="ltr" placeholder="1234567890-xxxx.apps.googleusercontent.com" /></div>
+                <div class="grid-2">
+                  <div class="field"><label>Resend API Key (لإرسال روابط التفعيل والحذف بالإيميل)</label><input class="input" id="setResendKey" dir="ltr" type="password" autocomplete="off" placeholder="re_..." /></div>
+                  <div class="field"><label>بريد الإرسال (From Email)</label><input class="input" id="setFromEmail" dir="ltr" placeholder="noreply@elkafi.app" /></div>
+                </div>
               </div>
               <div class="adm-sep">
                 <strong style="display:block;font-size:13.5px;margin-bottom:8px;">💰 إعدادات الدفع المحلي (موريتانيا) والكوينز</strong>
@@ -1155,6 +1159,8 @@ export function renderAdminPage() {
         $('setTgChat').value = cfg.telegram_chat_id || '';
         $('setTgTrnChat').value = cfg.telegram_tournaments_chat_id || '';
         $('setGoogleClientId').value = cfg.google_client_id || '';
+        $('setResendKey').value = cfg.resend_api_key || '';
+        $('setFromEmail').value = cfg.from_email || '';
         $('setBankily').value = cfg.pay_bankily_number || '';
         $('setSedad').value = cfg.pay_sedad_number || '';
         $('setMasrvi').value = cfg.pay_masrvi_number || '';
@@ -1320,6 +1326,8 @@ export function renderAdminPage() {
               telegram_chat_id: $('setTgChat').value.trim(),
               telegram_tournaments_chat_id: $('setTgTrnChat').value.trim(),
               google_client_id: $('setGoogleClientId').value.trim(),
+              resend_api_key: $('setResendKey').value.trim(),
+              from_email: $('setFromEmail').value.trim(),
               pay_bankily_number: $('setBankily').value.trim(),
               pay_sedad_number: $('setSedad').value.trim(),
               pay_masrvi_number: $('setMasrvi').value.trim(),

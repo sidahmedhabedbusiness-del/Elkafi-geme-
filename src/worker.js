@@ -1447,6 +1447,85 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true, deleted: true }, 200, { 'Set-Cookie': clearCookie });
     }
 
+    // EMAIL VERIFICATION (15-minute hashed token sent via Resend)
+    if (path === '/api/account/verify-request' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      if (!u.email || String(u.email).endsWith('@telegram.elkafi.app')) {
+        return err('no_email', 'هذا الحساب لا يملك بريداً إلكترونياً للتحقق منه', 400);
+      }
+      const rl = await rateLimit(env, `verreq:${u.id}`, 5, 300);
+      if (!rl.ok) return err('rate_limited', 'تم إرسال عدة روابط، انتظر قليلاً', 429);
+      const ts = nowSec();
+      const rawToken = toHex(crypto.getRandomValues(new Uint8Array(24)));
+      const tokenHash = await sha256Hex(rawToken + (env.SESSION_PEPPER || ''));
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS email_verification_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          email TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          used_at INTEGER,
+          created_at INTEGER NOT NULL
+        )`
+      ).run();
+      await env.DB.prepare('DELETE FROM email_verification_tokens WHERE user_id = ?').bind(u.id).run();
+      await env.DB.prepare(
+        'INSERT INTO email_verification_tokens (token_hash, user_id, email, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).bind(tokenHash, u.id, u.email, ts + 900, ts).run();
+
+      const verifyUrl = `${portalOrigin}/api/account/verify-confirm?token=${encodeURIComponent(rawToken)}`;
+      const resendKey = env.RESEND_API_KEY || await getSetting(env, 'resend_api_key', '');
+      const fromEmail = env.FROM_EMAIL || await getSetting(env, 'from_email', 'noreply@elkafi.app');
+      let emailed = false;
+      if (resendKey) {
+        try {
+          const mailRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: fromEmail,
+              to: [u.email],
+              subject: 'تفعيل بريدك الإلكتروني — الكافي للألعاب',
+              html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;background:#070709;color:#fafafa;padding:28px;border-radius:16px;line-height:1.75;"><h2 style="margin-top:0;color:#fff;">تفعيل حسابك في الكافي للألعاب 🎮</h2><p>مرحباً ${escHtml(u.display_name || 'لاعب')}،</p><p>اضغط الزر التالي لتأكيد بريدك الإلكتروني (صالح لمدة <strong>15 دقيقة</strong>):</p><p style="margin:20px 0;"><a href="${escHtml(verifyUrl)}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#e11d48,#ff4d00);color:#fff;border-radius:12px;text-decoration:none;font-weight:bold;">تفعيل البريد الإلكتروني</a></p><p style="font-size:12px;color:#a1a1aa;">إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`
+            })
+          });
+          emailed = mailRes.ok;
+        } catch {}
+      }
+      return json({
+        ok: true,
+        emailed,
+        message: emailed
+          ? 'تم إرسال رابط التفعيل إلى بريدك الإلكتروني (صالح 15 دقيقة).'
+          : 'لإرسال روابط التفعيل تلقائياً بالإيميل، أضف RESEND_API_KEY في لوحة التحكم → الإعدادات.'
+      });
+    }
+
+    if (path === '/api/account/verify-confirm' && method === 'GET') {
+      const urlObj = new URL(req.url);
+      const rawToken = urlObj.searchParams.get('token') || '';
+      if (!rawToken || rawToken.length < 24) {
+        return html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>رابط التفعيل غير صالح</h2><a href="/account" style="color:#ff4d00;">العودة لحسابي</a></body></html>', 400);
+      }
+      const tokenHash = await sha256Hex(rawToken + (env.SESSION_PEPPER || ''));
+      const ts = nowSec();
+      const row = await env.DB.prepare(
+        'SELECT token_hash, user_id, email, expires_at, used_at FROM email_verification_tokens WHERE token_hash = ? LIMIT 1'
+      ).bind(tokenHash).first().catch(() => null);
+      if (!row || row.used_at || row.expires_at < ts) {
+        return html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>انتهت صلاحية رابط التفعيل أو تم استخدامه مسبقاً</h2><a href="/account" style="color:#ff4d00;">العودة لحسابي</a></body></html>', 410);
+      }
+      await env.DB.prepare(
+        'CREATE TABLE IF NOT EXISTS email_verifications (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, verified_at INTEGER NOT NULL)'
+      ).run();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE email_verification_tokens SET used_at = ? WHERE token_hash = ?').bind(ts, tokenHash),
+        env.DB.prepare('INSERT OR REPLACE INTO email_verifications (user_id, email, verified_at) VALUES (?, ?, ?)').bind(row.user_id, row.email, ts)
+      ]);
+      return html('<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Cairo,sans-serif;background:#070709;color:#fff;text-align:center;padding:48px;"><h2>✅ تم تفعيل بريدك الإلكتروني بنجاح</h2><p>شكراً لتوثيق حسابك في الكافي للألعاب.</p><a href="/account" style="display:inline-block;margin-top:16px;padding:10px 20px;background:linear-gradient(135deg,#e11d48,#ff4d00);color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">العودة لحسابي</a></body></html>', 200);
+    }
+
     if (path === '/api/account/password' && method === 'POST') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
@@ -3394,13 +3473,14 @@ self.addEventListener('fetch', (e) => {
           'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id', 'google_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
           'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled',
+          'resend_api_key', 'from_email',
           'mru_per_usd', 'referral_bonus_coins', 'referral_invitee_coins', 'tip_platform_fee_pct',
           'pay_bankily_number', 'pay_sedad_number', 'pay_masrvi_number', 'monthly_reward_budget_mru'
         ];
         for (const k of allowedKeys) {
           if (!b || !(k in b)) continue;
           let val = String(b[k] ?? '').trim();
-          if (k === 'telegram_bot_token' && val === '***REDACTED***') continue;
+          if ((k === 'telegram_bot_token' || k === 'resend_api_key') && val === '***REDACTED***') continue;
           if (k === 'telegram_chat_id' || k === 'telegram_tournaments_chat_id') {
             const m = val.match(/^https?:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)\/?$/i);
             if (m) val = '@' + m[1];

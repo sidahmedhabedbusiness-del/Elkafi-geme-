@@ -63,6 +63,7 @@ export function renderAccountPage() {
               </div>
             </div>
           </div>
+          <button class="btn btn-soft btn-sm" type="button" id="verifyEmailBtn">تأكيد البريد</button>
           <button class="btn btn-danger btn-sm" type="button" id="logoutBtn">خروج</button>
           <button class="btn btn-soft btn-sm" type="button" id="deleteAccBtn" style="color:var(--danger);border-color:rgba(248,113,113,.35);">حذف الحساب</button>
         </div>
@@ -739,6 +740,12 @@ export function renderAccountPage() {
       $('logoutBtn').addEventListener('click', async () => {
         await window.ekgApi('/api/auth/logout', { method: 'POST' }).catch(() => {});
         location.reload();
+      });
+      if ($('verifyEmailBtn')) $('verifyEmailBtn').addEventListener('click', async () => {
+        try {
+          const res = await window.ekgApi('/api/account/verify-request', { method: 'POST' });
+          window.ekgToast(res.message || 'تم إرسال رابط التفعيل إلى بريدك الإلكتروني');
+        } catch (err) { window.ekgToast(err.message); }
       });
       if ($('deleteAccBtn')) $('deleteAccBtn').addEventListener('click', async () => {
         if (!confirm('هل أنت متأكد من رغبتك في حذف حسابك نهائياً؟ سيتم إرسال رابط مشفّر مؤقت (صالح 5 ثوانٍ) إلى بريدك الإلكتروني.')) return;
