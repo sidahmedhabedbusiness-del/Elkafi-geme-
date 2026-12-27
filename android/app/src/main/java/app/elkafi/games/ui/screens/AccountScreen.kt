@@ -102,17 +102,43 @@ fun AccountScreen(
                         busy = false
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF0A0D14)),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.White),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
                 Text(if (busy) "جاري المعالجة..." else if (registerMode) "إنشاء الحساب" else "تسجيل الدخول", fontWeight = FontWeight.Black)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${api.baseUrl}/account")))
+                    }.onFailure { onToast("تعذر فتح المتصفح") }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("المتابعة بحساب Google", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("الوضع الداكن", fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
                 Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() })
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${api.baseUrl}/privacy"))) } }) {
+                    Text("الخصوصية", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${api.baseUrl}/terms"))) } }) {
+                    Text("الشروط", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${api.baseUrl}/disclaimer"))) } }) {
+                    Text("إخلاء المسؤولية", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         return

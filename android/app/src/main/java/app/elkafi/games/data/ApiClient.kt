@@ -120,6 +120,14 @@ class ApiClient(private val store: LocalStore) {
         return user
     }
 
+    suspend fun loginWithGoogle(credential: String): UserProfile {
+        val res = call("POST", "/api/auth/google", JSONObject().put("credential", credential))
+        res.optString("token").takeIf { it.isNotBlank() }?.let { store.authToken = it }
+        val user = parseUser(res.getJSONObject("user"))
+        store.saveUser(user)
+        return user
+    }
+
     suspend fun register(displayName: String, email: String, password: String): UserProfile {
         val res = call(
             "POST",
