@@ -1782,6 +1782,50 @@ self.addEventListener('fetch', (e) => {
     }
 
     // V12: DAILY LUCKY SPIN (once per UTC day, server-authoritative RNG)
+    // PLAYER PROMO CODE REDEMPTION
+    if (path === '/api/promos/redeem' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const rl = await rateLimit(env, `promo:${u.id}`, 10, 300);
+      if (!rl.ok) return err('rate_limited', 'محاولات كثيرة، انتظر قليلاً', 429);
+      const b = await readJson(req);
+      const code = String(b?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (code.length < 3 || code.length > 32) return err('invalid_code', 'أدخل كود ترويجي صحيح', 400);
+      const ts = nowSec();
+      const promo = await env.DB.prepare(
+        'SELECT * FROM promo_codes WHERE UPPER(code) = ? LIMIT 1'
+      ).bind(code).first().catch(() => null);
+      if (!promo || !promo.is_active) return err('not_found', 'هذا الكود غير موجود أو غير مفعّل', 404);
+      if (promo.expires_at && promo.expires_at < ts) return err('expired', 'انتهت صلاحية هذا الكود', 410);
+      if (promo.used_count >= promo.max_uses) return err('exhausted', 'تم استهلاك هذا الكود بالكامل', 410);
+
+      const used = await env.DB.prepare(
+        'SELECT 1 FROM promo_redemptions WHERE promo_id = ? AND user_id = ? LIMIT 1'
+      ).bind(promo.id, u.id).first().catch(() => null);
+      if (used) return err('already_used', 'لقد استخدمت هذا الكود من قبل', 409);
+
+      const rewardVal = Math.max(1, Number(promo.reward_value || 0));
+      const rewardType = promo.reward_type === 'xp' ? 'xp' : 'coins';
+      const stmts = [
+        env.DB.prepare('UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses').bind(promo.id),
+        env.DB.prepare('INSERT INTO promo_redemptions (promo_id, user_id, redeemed_at) VALUES (?, ?, ?)').bind(promo.id, u.id, ts)
+      ];
+      if (rewardType === 'xp') {
+        stmts.push(env.DB.prepare('UPDATE users SET xp = COALESCE(xp, 0) + ? WHERE id = ?').bind(rewardVal, u.id));
+      } else {
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO user_wallets (user_id, coins, total_earned, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins, total_earned = total_earned + excluded.total_earned, updated_at = excluded.updated_at`
+          ).bind(u.id, rewardVal, rewardVal, ts)
+        );
+      }
+      await env.DB.batch(stmts);
+      const label = rewardType === 'xp' ? `${rewardVal} XP` : `${rewardVal} كوينز`;
+      await notifyUser(env, u.id, 'reward', `مبروك! حصلت على ${label} 🎁`, `تم تفعيل الكود الترويجي ${code} بنجاح.`, '/account');
+      return json({ ok: true, code, rewardType, rewardValue: rewardVal, message: `🎉 مبروك! تم إضافة ${label} إلى حسابك.` });
+    }
+
     if (path === '/api/account/spin' && method === 'GET') {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);

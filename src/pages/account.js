@@ -76,6 +76,16 @@ export function renderAccountPage() {
         <div class="kpi"><div class="kpi-val" id="kAch">0/12</div><div class="kpi-lbl">الإنجازات</div></div>
       </div>
 
+      <div class="card" style="margin-bottom:14px;">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:10px;">
+          <strong style="font-size:13.5px;">🎟️ لديك كود هدية / ترويجي؟</strong>
+          <div class="row" style="flex:1;min-width:200px;gap:8px;">
+            <input class="input" id="promoCodeInput" placeholder="مثال: ELKAFI50" dir="ltr" maxlength="32" style="flex:1;min-width:120px;text-transform:uppercase;" />
+            <button class="btn btn-primary btn-sm" type="button" id="promoRedeemBtn">تفعيل</button>
+          </div>
+        </div>
+      </div>
+
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
         <button class="tab-btn" type="button" data-tab="rewards">المكافآت</button>
@@ -740,6 +750,16 @@ export function renderAccountPage() {
       $('logoutBtn').addEventListener('click', async () => {
         await window.ekgApi('/api/auth/logout', { method: 'POST' }).catch(() => {});
         location.reload();
+      });
+      if ($('promoRedeemBtn')) $('promoRedeemBtn').addEventListener('click', async () => {
+        const inp = $('promoCodeInput');
+        const code = (inp && inp.value || '').trim().toUpperCase();
+        if (!code) { window.ekgToast('أدخل الكود الترويجي أولاً'); return; }
+        try {
+          const res = await window.ekgApi('/api/promos/redeem', { method: 'POST', body: { code } });
+          window.ekgToast(res.message || 'تم تفعيل الكود بنجاح!');
+          if (inp) inp.value = '';
+        } catch (err) { window.ekgToast(err.message); }
       });
       if ($('verifyEmailBtn')) $('verifyEmailBtn').addEventListener('click', async () => {
         try {

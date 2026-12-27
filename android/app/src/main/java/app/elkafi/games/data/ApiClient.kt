@@ -143,6 +143,11 @@ class ApiClient(private val store: LocalStore) {
         return res.optString("message", "تم إرسال رابط التفعيل إلى بريدك الإلكتروني")
     }
 
+    suspend fun redeemPromo(code: String): String {
+        val res = call("POST", "/api/promos/redeem", JSONObject().put("code", code.trim().uppercase()))
+        return res.optString("message", "تم تفعيل الكود بنجاح!")
+    }
+
     suspend fun register(displayName: String, email: String, password: String): UserProfile {
         val res = call(
             "POST",
