@@ -1204,6 +1204,35 @@ self.addEventListener('fetch', (e) => {
         } catch {}
       }
       await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'ابدأ اللعب لجمع نقاط XP والكوينز وفتح الإنجازات والتحديات الأسبوعية.', '/home');
+      // Auto-send activation email for email/password signups only (Google accounts are already verified)
+      try {
+        const resendKey = env.RESEND_API_KEY || await getSetting(env, 'resend_api_key', '');
+        if (resendKey && email) {
+          const fromEmail = env.FROM_EMAIL || await getSetting(env, 'from_email', 'noreply@elkafi.app');
+          const rawTok = toHex(crypto.getRandomValues(new Uint8Array(24)));
+          const tokHash = await sha256Hex(rawTok + (env.SESSION_PEPPER || ''));
+          await env.DB.prepare(
+            `CREATE TABLE IF NOT EXISTS email_verification_tokens (
+              token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL,
+              expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+            )`
+          ).run();
+          await env.DB.prepare(
+            'INSERT INTO email_verification_tokens (token_hash, user_id, email, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
+          ).bind(tokHash, userId, email, ts + 900, ts).run();
+          const verifyUrl = `${portalOrigin}/api/account/verify-confirm?token=${encodeURIComponent(rawTok)}`;
+          await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: fromEmail,
+              to: [email],
+              subject: 'تفعيل حسابك — الكافي للألعاب',
+              html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;background:#070709;color:#fafafa;padding:28px;border-radius:16px;line-height:1.75;"><h2 style="margin-top:0;color:#fff;">مرحباً بك في الكافي للألعاب 🎮</h2><p>شكراً لتسجيلك يا ${escHtml(displayName)}.</p><p>اضغط الزر التالي لتفعيل بريدك الإلكتروني (صالح لمدة <strong>15 دقيقة</strong>):</p><p style="margin:20px 0;"><a href="${escHtml(verifyUrl)}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#e11d48,#ff4d00);color:#fff;border-radius:12px;text-decoration:none;font-weight:bold;">تفعيل الحساب الآن</a></p><p style="font-size:12px;color:#a1a1aa;">إذا لم تقم بإنشاء هذا الحساب، تجاهل هذه الرسالة.</p></div>`
+            })
+          }).catch(() => {});
+        }
+      } catch {}
       const { token, cookie } = await createSessionToken(userId, req, env);
       return json({ user: formatUser({ id: userId, email, display_name: displayName, role, xp: 0 }, env), token }, 201, { 'Set-Cookie': cookie });
     }
@@ -1365,7 +1394,7 @@ self.addEventListener('fetch', (e) => {
       const rl = await rateLimit(env, `delreq:${u.id}`, 5, 60);
       if (!rl.ok) return err('rate_limited', 'حاول مجدداً بعد دقيقة', 429);
       const ts = nowSec();
-      const expiresAt = ts + 5; // 5-second expiry as requested
+      const expiresAt = ts + 300; // 5-minute expiry
       const rawToken = toHex(crypto.getRandomValues(new Uint8Array(24)));
       const tokenHash = await sha256Hex(rawToken + (env.SESSION_PEPPER || ''));
       await env.DB.prepare(
@@ -1395,7 +1424,7 @@ self.addEventListener('fetch', (e) => {
               from: fromEmail,
               to: [u.email],
               subject: 'تأكيد حذف حسابك — الكافي للألعاب',
-              html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;line-height:1.7;"><h2>تأكيد حذف الحساب</h2><p>تم طلب حذف حسابك في <strong>الكافي للألعاب</strong>.</p><p>هذا الرابط مشفّر ومؤقت وصالح لمدة <strong>5 ثوانٍ</strong> فقط:</p><p><a href="${escHtml(confirmUrl)}" style="display:inline-block;padding:10px 18px;background:#e11d48;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">تأكيد حذف الحساب نهائياً</a></p><p>إذا لم تطلب ذلك، تجاهل هذه الرسالة.</p></div>`
+              html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;line-height:1.7;"><h2>تأكيد حذف الحساب</h2><p>تم طلب حذف حسابك في <strong>الكافي للألعاب</strong>.</p><p>هذا الرابط مشفّر ومؤقت وصالح لمدة <strong>5 دقائق</strong> فقط:</p><p><a href="${escHtml(confirmUrl)}" style="display:inline-block;padding:10px 18px;background:#e11d48;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">تأكيد حذف الحساب نهائياً</a></p><p>إذا لم تطلب ذلك، تجاهل هذه الرسالة.</p></div>`
             })
           });
           emailed = mailRes.ok;
@@ -1404,10 +1433,10 @@ self.addEventListener('fetch', (e) => {
       return json({
         ok: true,
         emailed,
-        expiresInSec: 5,
+        expiresInSec: 300,
         message: emailed
-          ? 'تم إرسال رابط حذف الحساب المؤقت (5 ثوانٍ) إلى بريدك الإلكتروني.'
-          : 'تم إنشاء الرابط المشفّر (5 ثوانٍ). لإرساله تلقائياً بالإيميل أضف RESEND_API_KEY في الإعدادات.'
+          ? 'تم إرسال رابط حذف الحساب المؤقت (صالح 5 دقائق) إلى بريدك الإلكتروني.'
+          : 'تم إنشاء الرابط المشفّر (5 دقائق). لإرساله تلقائياً بالإيميل أضف Resend API Key في الإعدادات.'
       });
     }
 

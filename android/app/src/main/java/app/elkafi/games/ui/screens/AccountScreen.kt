@@ -389,7 +389,7 @@ fun AccountScreen(
                     ) {
                         Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("حذف الحساب (رابط مؤقت 5 ثوانٍ بالإيميل)", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("حذف الحساب (رابط مؤقت 5 دقائق بالإيميل)", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }

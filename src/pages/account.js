@@ -748,10 +748,10 @@ export function renderAccountPage() {
         } catch (err) { window.ekgToast(err.message); }
       });
       if ($('deleteAccBtn')) $('deleteAccBtn').addEventListener('click', async () => {
-        if (!confirm('هل أنت متأكد من رغبتك في حذف حسابك نهائياً؟ سيتم إرسال رابط مشفّر مؤقت (صالح 5 ثوانٍ) إلى بريدك الإلكتروني.')) return;
+        if (!confirm('هل أنت متأكد من رغبتك في حذف حسابك نهائياً؟ سيتم إرسال رابط مشفّر مؤقت (صالح 5 دقائق) إلى بريدك الإلكتروني.')) return;
         try {
           const res = await window.ekgApi('/api/account/delete-request', { method: 'POST' });
-          window.ekgToast(res.message || 'تم إنشاء رابط حذف الحساب المؤقت (5 ثوانٍ)');
+          window.ekgToast(res.message || 'تم إنشاء رابط حذف الحساب المؤقت (5 دقائق)');
         } catch (err) { window.ekgToast(err.message); }
       });
 
