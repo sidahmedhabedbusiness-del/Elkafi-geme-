@@ -33,7 +33,21 @@ jobs:
           gradle-version: '8.8'
 
       - name: Build Compact Release APK (R8)
-        run: gradle --no-daemon :app:assembleRelease
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.jks
+            export KEYSTORE_FILE="$PWD/release.jks"
+            echo "Signing with permanent release keystore"
+          else
+            echo "No release keystore secret set; using debug keystore"
+          fi
+          gradle --no-daemon :app:assembleRelease
+          rm -f release.jks
 
       - name: Rename APK for direct download
         run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ElkafiGames-android.apk
