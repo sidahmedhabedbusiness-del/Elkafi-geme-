@@ -37,6 +37,7 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '', ogTitle
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <link rel="manifest" href="/manifest.webmanifest" />
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <title>${escAttr(title)} — الكافي للألعاب</title>
 ${ogTitle ? `<meta property="og:title" content="${escAttr(ogTitle)}" /><meta name="twitter:title" content="${escAttr(ogTitle)}" />` : ''}
 ${ogDescription ? `<meta property="og:description" content="${escAttr(ogDescription)}" /><meta name="description" content="${escAttr(ogDescription)}" /><meta name="twitter:description" content="${escAttr(ogDescription)}" />` : ''}
@@ -346,6 +347,26 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
       }
       return window.ekgUser;
     }).catch(() => { window.ekgUser = null; return null; });
+
+    // Telegram Mini App auto-init & seamless login
+    (function initTgMiniApp() {
+      function run() {
+        const tg = window.Telegram && window.Telegram.WebApp;
+        if (!tg || !tg.initData) return;
+        try { tg.ready(); tg.expand(); } catch {}
+        window.ekgAuthReady.then(async (u) => {
+          if (u) return;
+          if (sessionStorage.getItem('ekg_tg_tried') === '1') return;
+          sessionStorage.setItem('ekg_tg_tried', '1');
+          try {
+            const res = await window.ekgApi('/api/auth/telegram-webapp', { method: 'POST', body: { initData: tg.initData } });
+            if (res && res.user) location.reload();
+          } catch {}
+        });
+      }
+      if (window.Telegram && window.Telegram.WebApp) run();
+      else window.addEventListener('load', run, { once: true });
+    })();
 
     try {
       const rq = new URLSearchParams(location.search).get('ref');

@@ -822,7 +822,7 @@ export default {
             chat_id: chatId,
             text: `👋 <b>أهلاً بك في بوت الكافي للألعاب!</b>\n\nالأوامر المتاحة:\n• /tournaments — عرض البطولات النشطة\n• /top — أفضل اللاعبين في المنصة\n• /games — أشهر الألعاب المتاحة\n• /link <code>رمز</code> — ربط حسابك لاستلام إشعاراتك الشخصية\n• /me — إحصائياتك وترتيبك في المنصة\n• /unlink — إلغاء ربط حسابك\n• /chatid — معرفة معرّف هذه المحادثة`,
             parse_mode: 'HTML',
-            reply_markup: { inline_keyboard: [[{ text: '🎮 فتح منصة الكافي للألعاب', url: `${portalOrigin}/home` }]] }
+            reply_markup: { inline_keyboard: [[{ text: '🎮 افتح الكافي للألعاب', web_app: { url: `${portalOrigin}/home` } }]] }
           });
         } else if (cmd === '/chatid') {
           await tgApi(token, 'sendMessage', {
@@ -1109,17 +1109,18 @@ self.addEventListener('fetch', (e) => {
 
     // PUBLIC FEATURES & FLAGS
     if (path === '/api/features' && method === 'GET') {
-      const [featuredGameId, announcement, maint, rawFlags, maxMb, allowReg] = await Promise.all([
+      const [featuredGameId, announcement, maint, rawFlags, maxMb, allowReg, googleClientId] = await Promise.all([
         getSetting(env, 'featured_game_id', ''),
         getSetting(env, 'announcement_text', ''),
         isMaintenanceOn(env),
         getSetting(env, 'feature_flags', ''),
         getSetting(env, 'max_bundle_mb', '25'),
-        getSetting(env, 'allow_public_registration', 'true')
+        getSetting(env, 'allow_public_registration', 'true'),
+        getSetting(env, 'google_client_id', '')
       ]);
       let flags = { offline: true, chat: true, challenges: true, virtual_dpad: true, ai_recommend: true, leaderboard: true, cloud_save: true };
       try { if (rawFlags) flags = { ...flags, ...JSON.parse(rawFlags) }; } catch {}
-      return json({ featuredGameId, announcement, maintenance: maint, flags, maxBundleMb: Number(maxMb || 25), allowRegistration: allowReg !== 'false' });
+      return json({ featuredGameId, announcement, maintenance: maint, flags, maxBundleMb: Number(maxMb || 25), allowRegistration: allowReg !== 'false', googleClientId: String(googleClientId || '').trim() });
     }
 
     // WORKERS AI GAME RECOMMENDER
@@ -1219,6 +1220,113 @@ self.addEventListener('fetch', (e) => {
       if (!u || u.is_suspended) return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
       if (!constantTimeEqual(await hashPassword(String(b.password), u.salt, u.iterations), u.password_hash)) {
         return err('invalid_login', 'بيانات الدخول غير صحيحة', 401);
+      }
+      const { token, cookie } = await createSessionToken(u.id, req, env);
+      return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
+    }
+
+    // GOOGLE SIGN-IN (Google Identity Services ID Token verification)
+    if (path === '/api/auth/google' && method === 'POST') {
+      const rl = await rateLimit(env, `gauth:${getClientIp(req)}`, 15, 300);
+      if (!rl.ok) return err('rate_limited', 'محاولات كثيرة، انتظر قليلاً', 429);
+      const clientId = String(await getSetting(env, 'google_client_id', '')).trim();
+      if (!clientId) return err('google_not_configured', 'تسجيل الدخول بـ Google غير مفعّل بعد من لوحة التحكم', 503);
+      const b = await readJson(req);
+      const credential = String(b?.credential || '').trim();
+      if (!credential || credential.length < 40) return err('invalid_input', 'رمز Google غير صالح', 400);
+
+      let info;
+      try {
+        const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+        if (!res.ok) return err('invalid_token', 'تعذر التحقق من حساب Google', 401);
+        info = await res.json();
+      } catch {
+        return err('google_error', 'تعذر الاتصال بخدمة Google حالياً', 502);
+      }
+      if (!info || info.aud !== clientId || (info.email_verified !== 'true' && info.email_verified !== true) || !info.email) {
+        return err('invalid_token', 'رمز Google غير مطابق أو البريد غير مؤكد', 401);
+      }
+      const email = String(info.email).trim().toLowerCase();
+      let u = await env.DB.prepare('SELECT id, email, display_name, role, xp, is_suspended FROM users WHERE email = ? LIMIT 1').bind(email).first();
+      if (u && u.is_suspended) return err('suspended', 'هذا الحساب موقوف حالياً', 403);
+      if (!u) {
+        const allowReg = await getSetting(env, 'allow_public_registration', 'true');
+        if (allowReg === 'false') return err('reg_closed', 'التسجيل مغلق مؤقتاً', 403);
+        const userId = 'u_' + toHex(crypto.getRandomValues(new Uint8Array(8)));
+        const displayName = String(info.name || info.given_name || email.split('@')[0]).trim().slice(0, 60) || 'لاعب';
+        const ts = nowSec();
+        await env.DB.prepare('INSERT INTO users (id, email, display_name, role, xp, is_suspended, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)').bind(userId, email, displayName, 'player', ts).run();
+        const refCode = String(b?.refCode || '').trim().toUpperCase();
+        if (refCode && /^[A-Z0-9]{4,16}$/.test(refCode)) {
+          try {
+            const inv = await env.DB.prepare('SELECT user_id FROM user_referrals WHERE code = ? LIMIT 1').bind(refCode).first();
+            if (inv?.user_id && inv.user_id !== userId) {
+              await env.DB.prepare('INSERT OR IGNORE INTO referral_claims (invitee_id, inviter_id, code, ip_hash, status, created_at) VALUES (?, ?, ?, ?, \'pending\', ?)').bind(userId, inv.user_id, refCode, getClientIp(req), ts).run();
+            }
+          } catch {}
+        }
+        await notifyUser(env, userId, 'welcome', 'أهلاً بك في الكافي للألعاب! 🎉', 'تم إنشاء حسابك بنجاح عبر Google. ابدأ اللعب واجمع الكوينز!', '/home');
+        u = { id: userId, email, display_name: displayName, role: 'player', xp: 0 };
+      }
+      const { token, cookie } = await createSessionToken(u.id, req, env);
+      return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
+    }
+
+    // TELEGRAM MINI APP AUTH (Strict HMAC-SHA256 initData verification)
+    if (path === '/api/auth/telegram-webapp' && method === 'POST') {
+      const rl = await rateLimit(env, `tgwa:${getClientIp(req)}`, 20, 300);
+      if (!rl.ok) return err('rate_limited', 'محاولات كثيرة، انتظر قليلاً', 429);
+      const botToken = String(await getSetting(env, 'telegram_bot_token', '')).trim();
+      if (!isValidTgToken(botToken)) return err('tg_not_configured', 'بوت تلجرام غير مهيأ بعد', 503);
+      const b = await readJson(req);
+      const initData = String(b?.initData || '').trim();
+      if (!initData) return err('invalid_input', 'بيانات تلجرام مفقودة', 400);
+
+      const params = new URLSearchParams(initData);
+      const hash = params.get('hash');
+      if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) return err('invalid_hash', 'توقيع تلجرام غير صالح', 403);
+      params.delete('hash');
+      const authDate = Number(params.get('auth_date') || 0);
+      const ts = nowSec();
+      if (!authDate || Math.abs(ts - authDate) > 86400) return err('expired', 'انتهت صلاحية جلسة تلجرام، أعد فتح التطبيق', 403);
+
+      const dataCheckString = Array.from(params.entries())
+        .sort(([a], [c]) => a.localeCompare(c))
+        .map(([k, v]) => `${k}=${v}`)
+        .join('\n');
+
+      const enc = new TextEncoder();
+      const webAppKey = await crypto.subtle.importKey('raw', enc.encode('WebAppData'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const secretBuf = await crypto.subtle.sign('HMAC', webAppKey, enc.encode(botToken));
+      const hmacKey = await crypto.subtle.importKey('raw', secretBuf, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sigBuf = await crypto.subtle.sign('HMAC', hmacKey, enc.encode(dataCheckString));
+      const expectedHex = toHex(new Uint8Array(sigBuf));
+      if (!constantTimeEqual(expectedHex, hash.toLowerCase())) {
+        return err('invalid_signature', 'فشل التحقق من توقيع تلجرام', 403);
+      }
+
+      let tgUser = null;
+      try { tgUser = JSON.parse(params.get('user') || 'null'); } catch {}
+      if (!tgUser || !tgUser.id) return err('invalid_user', 'بيانات مستخدم تلجرام غير مكتملة', 400);
+
+      const tgChatId = String(tgUser.id);
+      let u = null;
+      const link = await env.DB.prepare('SELECT user_id FROM telegram_links WHERE tg_chat_id = ? LIMIT 1').bind(tgChatId).first().catch(() => null);
+      if (link?.user_id) {
+        u = await env.DB.prepare('SELECT id, email, display_name, role, xp, is_suspended FROM users WHERE id = ? LIMIT 1').bind(link.user_id).first();
+      }
+      if (u && u.is_suspended) return err('suspended', 'هذا الحساب موقوف حالياً', 403);
+      if (!u) {
+        const email = `tg_${tgChatId}@telegram.elkafi.app`;
+        u = await env.DB.prepare('SELECT id, email, display_name, role, xp, is_suspended FROM users WHERE email = ? LIMIT 1').bind(email).first();
+        if (!u) {
+          const userId = 'u_' + toHex(crypto.getRandomValues(new Uint8Array(8)));
+          const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+          const displayName = (fullName || tgUser.username || `لاعب ${tgChatId.slice(-4)}`).slice(0, 60);
+          await env.DB.prepare('INSERT INTO users (id, email, display_name, role, xp, is_suspended, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)').bind(userId, email, displayName, 'player', ts).run();
+          await env.DB.prepare('INSERT OR REPLACE INTO telegram_links (user_id, tg_chat_id, tg_username, linked_at) VALUES (?, ?, ?, ?)').bind(userId, tgChatId, String(tgUser.username || ''), ts).run().catch(() => {});
+          u = { id: userId, email, display_name: displayName, role: 'player', xp: 0 };
+        }
       }
       const { token, cookie } = await createSessionToken(u.id, req, env);
       return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
@@ -3193,7 +3301,7 @@ self.addEventListener('fetch', (e) => {
         const allowedKeys = [
           'ads_enabled', 'midgame_cooldown_sec', 'max_bundle_mb', 'maintenance_mode',
           'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd',
-          'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id',
+          'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id', 'google_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
           'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled',
           'mru_per_usd', 'referral_bonus_coins', 'referral_invitee_coins', 'tip_platform_fee_pct',
@@ -3249,6 +3357,9 @@ self.addEventListener('fetch', (e) => {
             { command: 'unlink', description: 'إلغاء ربط حسابك' },
             { command: 'chatid', description: 'معرفة معرّف هذه المحادثة' }
           ]
+        }).catch(() => {});
+        await tgApi(token, 'setChatMenuButton', {
+          menu_button: { type: 'web_app', text: '🎮 العب', web_app: { url: `${portalOrigin}/home` } }
         }).catch(() => {});
         return json({ ok: true, botUsername: me.result?.username || '', botName: me.result?.first_name || '' });
       }

@@ -32,6 +32,10 @@ export function renderAccountPage() {
         <div class="field"><label>كلمة المرور (8 أحرف على الأقل)</label><input class="input" id="password" type="password" required minlength="8" /></div>
         <button class="btn btn-primary" type="submit" style="width:100%;" id="authSubmit">دخول</button>
       </form>
+      <div id="googleAuthWrap" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);text-align:center;">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">أو المتابعة بسرعة عبر</div>
+        <div id="googleBtnWrap" style="display:flex;justify-content:center;min-height:42px;"></div>
+      </div>
     </div>
 
     <div id="profileBox" style="display:none;">
@@ -280,7 +284,35 @@ export function renderAccountPage() {
       });
 
       const u = await window.ekgAuthReady;
-      if (!u) return;
+      if (!u) {
+        try {
+          const f = await (window.ekgFeaturesReady || Promise.resolve({}));
+          if (f && f.googleClientId) {
+            const wrap = $('googleAuthWrap');
+            if (wrap) wrap.style.display = 'block';
+            const gs = document.createElement('script');
+            gs.src = 'https://accounts.google.com/gsi/client';
+            gs.async = true; gs.defer = true;
+            gs.onload = () => {
+              if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+              window.google.accounts.id.initialize({
+                client_id: f.googleClientId,
+                callback: async (resp) => {
+                  try {
+                    const refCode = localStorage.getItem('ekg_ref_code') || '';
+                    await window.ekgApi('/api/auth/google', { method: 'POST', body: { credential: resp.credential, refCode } });
+                    localStorage.removeItem('ekg_ref_code');
+                    location.reload();
+                  } catch (err) { window.ekgToast(err.message); }
+                }
+              });
+              window.google.accounts.id.renderButton($('googleBtnWrap'), { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', locale: 'ar' });
+            };
+            document.head.appendChild(gs);
+          }
+        } catch {}
+        return;
+      }
 
       $('authBox').style.display = 'none';
       $('profileBox').style.display = 'block';
