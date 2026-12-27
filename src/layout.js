@@ -1,6 +1,6 @@
 // src/layout.js — El-Kafi Games Clean Minimalist Shell (Zero Clutter, Mobile-First)
 const ICONS = {
-  logo: `<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="9" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.55)" stroke-width="1.5"/><path d="M10.5 21.5v-11h10l-5.8 5.5 5.8 5.5" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  logo: `<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#09090b" stroke="rgba(255,255,255,0.22)" stroke-width="1.2"/><path d="M9.5 11.5h13c2.4 0 4.3 1.7 4.7 4l.8 4.6c.3 1.9-1.1 3.4-2.8 3.4-1.2 0-2.1-.6-2.9-1.7l-1.5-2c-.4-.5-1-.8-1.7-.8h-6.2c-.7 0-1.3.3-1.7.8l-1.5 2c-.8 1.1-1.7 1.7-2.9 1.7-1.7 0-3.1-1.5-2.8-3.4l.8-4.6c.4-2.3 2.3-4 4.7-4Z" fill="#fafafa"/><rect x="8.8" y="14.2" width="1.6" height="4" rx=".5" fill="#e11d48"/><rect x="7.6" y="15.4" width="4" height="1.6" rx=".5" fill="#e11d48"/><circle cx="21.5" cy="14.7" r="1" fill="#e11d48"/><circle cx="23.3" cy="16.2" r="1" fill="#e11d48"/><circle cx="21.5" cy="17.7" r="1" fill="#e11d48"/><circle cx="19.7" cy="16.2" r="1" fill="#e11d48"/><circle cx="13.5" cy="18.2" r="1.4" fill="#ff4d00"/><circle cx="18.5" cy="18.2" r="1.4" fill="#ff4d00"/><path d="M12 11.5h8" stroke="#ff4d00" stroke-width="1.2" stroke-linecap="round"/></svg>`,
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/></svg>`,
   chat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
@@ -51,49 +51,49 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
 <style>
   :root {
     --bg: #070709;
-    --bg-grad: radial-gradient(900px 520px at 15% -10%, rgba(255, 255, 255, 0.11), transparent 60%),
-               radial-gradient(700px 440px at 90% 10%, rgba(255, 255, 255, 0.07), transparent 58%),
-               radial-gradient(800px 520px at 50% 110%, rgba(255, 255, 255, 0.06), transparent 62%);
+    --bg-grad: radial-gradient(820px 480px at 14% -8%, rgba(225, 29, 72, 0.14), transparent 58%),
+               radial-gradient(740px 460px at 88% 8%, rgba(255, 77, 0, 0.12), transparent 58%),
+               radial-gradient(760px 500px at 50% 108%, rgba(255, 255, 255, 0.06), transparent 62%);
     --surface: rgba(255, 255, 255, 0.055);
     --surface-2: rgba(255, 255, 255, 0.09);
     --surface-3: rgba(255, 255, 255, 0.14);
     --glass: rgba(10, 10, 12, 0.68);
     --border: rgba(255, 255, 255, 0.13);
-    --border-strong: rgba(255, 255, 255, 0.38);
+    --border-strong: rgba(255, 77, 0, 0.42);
     --text: #fafafa;
-    --muted: rgba(250, 250, 250, 0.62);
-    --accent: #ffffff;
-    --accent-2: #d4d4d8;
-    --accent-soft: rgba(255, 255, 255, 0.14);
-    --btn-fg: #09090b;
-    --cyan: #e4e4e7;
-    --cyan-soft: rgba(255, 255, 255, 0.1);
+    --muted: rgba(250, 250, 250, 0.64);
+    --accent: #e11d48;
+    --accent-2: #ff4d00;
+    --accent-soft: rgba(225, 29, 72, 0.15);
+    --btn-fg: #ffffff;
+    --cyan: #ff7a3d;
+    --cyan-soft: rgba(255, 77, 0, 0.12);
     --ok: #34d399;
-    --warn: #e4e4e7;
+    --warn: #fb923c;
     --danger: #f87171;
-    --shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     --radius: 20px;
     --spring: cubic-bezier(0.22, 1, 0.36, 1);
   }
   [data-theme="light"] {
-    --bg: #f3f3f5;
-    --bg-grad: radial-gradient(900px 520px at 15% -10%, rgba(255, 255, 255, 0.95), transparent 60%),
-               radial-gradient(700px 460px at 90% 10%, rgba(0, 0, 0, 0.06), transparent 60%);
-    --surface: rgba(255, 255, 255, 0.68);
-    --surface-2: rgba(255, 255, 255, 0.84);
-    --surface-3: rgba(0, 0, 0, 0.08);
-    --glass: rgba(255, 255, 255, 0.72);
-    --border: rgba(9, 9, 11, 0.12);
-    --border-strong: rgba(9, 9, 11, 0.35);
+    --bg: #f4f4f6;
+    --bg-grad: radial-gradient(820px 480px at 14% -8%, rgba(225, 29, 72, 0.08), transparent 58%),
+               radial-gradient(720px 440px at 88% 8%, rgba(255, 77, 0, 0.08), transparent 58%);
+    --surface: rgba(255, 255, 255, 0.72);
+    --surface-2: rgba(255, 255, 255, 0.88);
+    --surface-3: rgba(0, 0, 0, 0.07);
+    --glass: rgba(255, 255, 255, 0.76);
+    --border: rgba(9, 9, 11, 0.11);
+    --border-strong: rgba(225, 29, 72, 0.38);
     --text: #09090b;
-    --muted: rgba(9, 9, 11, 0.6);
-    --accent: #09090b;
-    --accent-2: #27272a;
-    --accent-soft: rgba(9, 9, 11, 0.09);
-    --btn-fg: #fafafa;
-    --cyan: #27272a;
-    --cyan-soft: rgba(9, 9, 11, 0.07);
-    --shadow: 0 10px 28px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --muted: rgba(9, 9, 11, 0.62);
+    --accent: #e11d48;
+    --accent-2: #ff4d00;
+    --accent-soft: rgba(225, 29, 72, 0.1);
+    --btn-fg: #ffffff;
+    --cyan: #ea580c;
+    --cyan-soft: rgba(255, 77, 0, 0.1);
+    --shadow: 0 10px 28px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
   }
   html[data-font="lg"] { font-size: 17px; }
   html[data-font="xl"] { font-size: 18.5px; }
