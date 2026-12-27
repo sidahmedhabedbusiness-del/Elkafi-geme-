@@ -32,9 +32,14 @@ export function renderAccountPage() {
         <div class="field"><label>كلمة المرور (8 أحرف على الأقل)</label><input class="input" id="password" type="password" required minlength="8" /></div>
         <button class="btn btn-primary" type="submit" style="width:100%;" id="authSubmit">دخول</button>
       </form>
-      <div id="googleAuthWrap" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);text-align:center;">
+      <div id="googleAuthWrap" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);text-align:center;">
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">أو المتابعة بسرعة عبر</div>
-        <div id="googleBtnWrap" style="display:flex;justify-content:center;min-height:42px;"></div>
+        <div id="googleBtnWrap" style="display:flex;justify-content:center;min-height:42px;">
+          <button type="button" id="googleFallbackBtn" class="btn btn-soft" style="width:100%;max-width:300px;gap:10px;border-color:var(--border-strong);">
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z"/></svg>
+            <span>المتابعة بحساب Google</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -287,9 +292,8 @@ export function renderAccountPage() {
       if (!u) {
         try {
           const f = await (window.ekgFeaturesReady || Promise.resolve({}));
+          const fb = $('googleFallbackBtn');
           if (f && f.googleClientId) {
-            const wrap = $('googleAuthWrap');
-            if (wrap) wrap.style.display = 'block';
             const gs = document.createElement('script');
             gs.src = 'https://accounts.google.com/gsi/client';
             gs.async = true; gs.defer = true;
@@ -306,9 +310,13 @@ export function renderAccountPage() {
                   } catch (err) { window.ekgToast(err.message); }
                 }
               });
-              window.google.accounts.id.renderButton($('googleBtnWrap'), { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', locale: 'ar' });
+              const wrap = $('googleBtnWrap');
+              if (wrap) wrap.innerHTML = '';
+              window.google.accounts.id.renderButton(wrap, { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', locale: 'ar' });
             };
             document.head.appendChild(gs);
+          } else if (fb) {
+            fb.addEventListener('click', () => window.ekgToast('أضف Google Client ID في لوحة التحكم → الإعدادات لتفعيل الدخول عبر Google'));
           }
         } catch {}
         return;
