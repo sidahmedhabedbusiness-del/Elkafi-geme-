@@ -120,6 +120,11 @@ class ApiClient(private val store: LocalStore) {
         return user
     }
 
+    suspend fun getGoogleClientId(): String {
+        val res = call("GET", "/api/features")
+        return res.optString("googleClientId", "").trim()
+    }
+
     suspend fun loginWithGoogle(credential: String): UserProfile {
         val res = call("POST", "/api/auth/google", JSONObject().put("credential", credential))
         res.optString("token").takeIf { it.isNotBlank() }?.let { store.authToken = it }
