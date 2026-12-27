@@ -1413,6 +1413,7 @@ self.addEventListener('fetch', (e) => {
 
       const confirmUrl = `${portalOrigin}/api/account/delete-confirm?token=${encodeURIComponent(rawToken)}`;
       let emailed = false;
+      let resendError = '';
       const resendKey = env.RESEND_API_KEY || await getSetting(env, 'resend_api_key', '');
       const fromEmail = env.FROM_EMAIL || await getSetting(env, 'from_email', 'noreply@elkafi.app');
       if (resendKey && u.email && !String(u.email).endsWith('@telegram.elkafi.app')) {
@@ -1427,8 +1428,15 @@ self.addEventListener('fetch', (e) => {
               html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;line-height:1.7;"><h2>تأكيد حذف الحساب</h2><p>تم طلب حذف حسابك في <strong>الكافي للألعاب</strong>.</p><p>هذا الرابط مشفّر ومؤقت وصالح لمدة <strong>5 دقائق</strong> فقط:</p><p><a href="${escHtml(confirmUrl)}" style="display:inline-block;padding:10px 18px;background:#e11d48;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold;">تأكيد حذف الحساب نهائياً</a></p><p>إذا لم تطلب ذلك، تجاهل هذه الرسالة.</p></div>`
             })
           });
-          emailed = mailRes.ok;
-        } catch {}
+          if (mailRes.ok) {
+            emailed = true;
+          } else {
+            const errBody = await mailRes.json().catch(() => ({}));
+            resendError = errBody?.message || `HTTP ${mailRes.status}`;
+          }
+        } catch (e) {
+          resendError = String(e?.message || 'network_error');
+        }
       }
       return json({
         ok: true,
@@ -1436,7 +1444,9 @@ self.addEventListener('fetch', (e) => {
         expiresInSec: 300,
         message: emailed
           ? 'تم إرسال رابط حذف الحساب المؤقت (صالح 5 دقائق) إلى بريدك الإلكتروني.'
-          : 'تم إنشاء الرابط المشفّر (5 دقائق). لإرساله تلقائياً بالإيميل أضف Resend API Key في الإعدادات.'
+          : (!resendKey
+            ? 'أضف Resend API Key في لوحة التحكم → الإعدادات.'
+            : `تعذر إرسال الإيميل من Resend: ${resendError}`)
       });
     }
 
@@ -1507,6 +1517,7 @@ self.addEventListener('fetch', (e) => {
       const resendKey = env.RESEND_API_KEY || await getSetting(env, 'resend_api_key', '');
       const fromEmail = env.FROM_EMAIL || await getSetting(env, 'from_email', 'noreply@elkafi.app');
       let emailed = false;
+      let resendError = '';
       if (resendKey) {
         try {
           const mailRes = await fetch('https://api.resend.com/emails', {
@@ -1519,15 +1530,24 @@ self.addEventListener('fetch', (e) => {
               html: `<div dir="rtl" style="font-family:Cairo,Arial,sans-serif;background:#070709;color:#fafafa;padding:28px;border-radius:16px;line-height:1.75;"><h2 style="margin-top:0;color:#fff;">تفعيل حسابك في الكافي للألعاب 🎮</h2><p>مرحباً ${escHtml(u.display_name || 'لاعب')}،</p><p>اضغط الزر التالي لتأكيد بريدك الإلكتروني (صالح لمدة <strong>15 دقيقة</strong>):</p><p style="margin:20px 0;"><a href="${escHtml(verifyUrl)}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#e11d48,#ff4d00);color:#fff;border-radius:12px;text-decoration:none;font-weight:bold;">تفعيل البريد الإلكتروني</a></p><p style="font-size:12px;color:#a1a1aa;">إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.</p></div>`
             })
           });
-          emailed = mailRes.ok;
-        } catch {}
+          if (mailRes.ok) {
+            emailed = true;
+          } else {
+            const errBody = await mailRes.json().catch(() => ({}));
+            resendError = errBody?.message || `HTTP ${mailRes.status}`;
+          }
+        } catch (e) {
+          resendError = String(e?.message || 'network_error');
+        }
       }
       return json({
         ok: true,
         emailed,
         message: emailed
           ? 'تم إرسال رابط التفعيل إلى بريدك الإلكتروني (صالح 15 دقيقة).'
-          : 'لإرسال روابط التفعيل تلقائياً بالإيميل، أضف RESEND_API_KEY في لوحة التحكم → الإعدادات.'
+          : (!resendKey
+            ? 'أضف Resend API Key في لوحة التحكم → الإعدادات.'
+            : `تعذر إرسال الإيميل من Resend: ${resendError}`)
       });
     }
 

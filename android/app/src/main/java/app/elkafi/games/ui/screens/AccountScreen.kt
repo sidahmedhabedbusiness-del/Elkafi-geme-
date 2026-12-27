@@ -379,6 +379,22 @@ fun AccountScreen(
                     OutlinedButton(
                         onClick = {
                             scope.launch {
+                                runCatching { api.requestEmailVerification() }
+                                    .onSuccess { msg -> onToast(msg) }
+                                    .onFailure { onToast(it.message ?: "تعذر إرسال رابط التفعيل") }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تأكيد البريد الإلكتروني", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
                                 runCatching { api.requestAccountDeletion() }
                                     .onSuccess { msg -> onToast(msg) }
                                     .onFailure { onToast(it.message ?: "تعذر طلب حذف الحساب") }

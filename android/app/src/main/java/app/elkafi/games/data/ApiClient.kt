@@ -130,7 +130,12 @@ class ApiClient(private val store: LocalStore) {
 
     suspend fun requestAccountDeletion(): String {
         val res = call("POST", "/api/account/delete-request", JSONObject())
-        return res.optString("message", "تم إنشاء رابط حذف الحساب المؤقت (5 ثوانٍ)")
+        return res.optString("message", "تم إنشاء رابط حذف الحساب المؤقت (5 دقائق)")
+    }
+
+    suspend fun requestEmailVerification(): String {
+        val res = call("POST", "/api/account/verify-request", JSONObject())
+        return res.optString("message", "تم إرسال رابط التفعيل إلى بريدك الإلكتروني")
     }
 
     suspend fun register(displayName: String, email: String, password: String): UserProfile {
