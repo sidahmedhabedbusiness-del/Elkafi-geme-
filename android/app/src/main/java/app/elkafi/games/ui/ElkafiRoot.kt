@@ -161,7 +161,10 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                 snackbarHost = { SnackbarHost(snackbar) },
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        tonalElevation = 0.dp
+                    ) {
                         NavTab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = currentTab == tab,
@@ -177,14 +180,22 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                                             }
                                         }
                                     ) {
-                                        Icon(tab.icon, contentDescription = tab.label)
+                                        Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(21.dp))
                                     }
                                 },
-                                label = { Text(tab.label, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (currentTab == tab) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = Gold,
                                     selectedTextColor = Gold,
-                                    indicatorColor = Gold.copy(alpha = 0.14f)
+                                    indicatorColor = Gold.copy(alpha = 0.16f)
                                 )
                             )
                         }

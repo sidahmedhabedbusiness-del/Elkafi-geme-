@@ -115,7 +115,7 @@ fun ArenaScreen(
                                                         .onFailure { onToast(it.message ?: "سجّل الدخول أولاً") }
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF0A0D14)),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.White),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) { Text("انضم للبطولة", fontWeight = FontWeight.Bold) }
