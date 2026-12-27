@@ -5,6 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -109,18 +116,57 @@ fun AccountScreen(
                 Text(if (busy) "جاري المعالجة..." else if (registerMode) "إنشاء الحساب" else "تسجيل الدخول", fontWeight = FontWeight.Black)
             }
             Spacer(Modifier.height(10.dp))
+            var showGoogleDialog by remember { mutableStateOf(false) }
             OutlinedButton(
-                onClick = {
-                    runCatching {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${api.baseUrl}/account")))
-                    }.onFailure { onToast("تعذر فتح المتصفح") }
-                },
+                onClick = { showGoogleDialog = true },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("المتابعة بحساب Google", fontWeight = FontWeight.Bold)
+            }
+            if (showGoogleDialog) {
+                Dialog(
+                    onDismissRequest = { showGoogleDialog = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.84f)
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("تسجيل الدخول بحساب Google", fontWeight = FontWeight.Black, fontSize = 15.sp)
+                                IconButton(onClick = { showGoogleDialog = false }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "إغلاق")
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            AndroidView(
+                                factory = { viewCtx ->
+                                    WebView(viewCtx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                                        CookieManager.getInstance().setAcceptCookie(true)
+                                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                                        }
+                                        loadUrl("${api.baseUrl}/account")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
