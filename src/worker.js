@@ -9,6 +9,7 @@ import { renderDevPage } from './pages/dev.js';
 import { renderAdminPage } from './pages/admin.js';
 import { renderProfilePage } from './pages/profile.js';
 import { renderSponsorPage } from './pages/sponsor.js';
+import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 
 const encoder = new TextEncoder();
@@ -4108,6 +4109,9 @@ self.addEventListener('fetch', (e) => {
 
     // PAGE ROUTES
     if (path === '/sponsor') return html(renderSponsorPage());
+    if (path === '/privacy' || path === '/legal') return html(renderLegalPage('privacy'));
+    if (path === '/terms') return html(renderLegalPage('terms'));
+    if (path === '/disclaimer') return html(renderLegalPage('disclaimer'));
     if (path === '/admin') {
       const u = await getSessionUser(req, env);
       if (!u || u.role !== 'admin' || !isAdminEmail(u.email, env)) {

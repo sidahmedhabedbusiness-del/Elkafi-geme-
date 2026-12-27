@@ -305,6 +305,12 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
 </header>
 
 <main class="page-shell">${bodyHtml}</main>
+<footer style="max-width:1140px;margin:0 auto;padding:8px 16px 24px;text-align:center;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:center;align-items:center;">
+  <a href="/privacy" style="color:var(--muted);text-decoration:none;font-weight:700;">سياسة الخصوصية</a>
+  <a href="/terms" style="color:var(--muted);text-decoration:none;font-weight:700;">شروط الاستخدام</a>
+  <a href="/disclaimer" style="color:var(--muted);text-decoration:none;font-weight:700;">إخلاء المسؤولية</a>
+  <a href="/sponsor" style="color:var(--muted);text-decoration:none;font-weight:700;">أعلن معنا</a>
+</footer>
 
 <div class="modal-bg" id="searchModal" role="dialog" aria-modal="true" aria-label="بحث">
   <div class="modal-box">
