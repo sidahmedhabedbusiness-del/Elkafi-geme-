@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -123,13 +124,10 @@ fun AccountScreen(
                             val clientId = api.getGoogleClientId()
                             if (clientId.isBlank()) throw Exception("أضف Google Client ID في لوحة التحكم → الإعدادات أولاً")
                             val credentialManager = CredentialManager.create(ctx)
-                            val googleIdOption = GetGoogleIdOption.Builder()
-                                .setFilterByAuthorizedAccounts(false)
-                                .setServerClientId(clientId)
-                                .setAutoSelectEnabled(false)
+                            val signInOption = GetSignInWithGoogleOption.Builder(clientId)
                                 .build()
                             val request = GetCredentialRequest.Builder()
-                                .addCredentialOption(googleIdOption)
+                                .addCredentialOption(signInOption)
                                 .build()
                             val result = credentialManager.getCredential(request = request, context = ctx)
                             val credential = result.credential
@@ -292,11 +290,11 @@ fun AccountScreen(
         }
 
         item {
-            TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("حسابي", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("المكافآت", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("الإشعارات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
-                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("الإعدادات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) })
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = Color.Transparent) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("حسابي", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("المكافآت", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("الإشعارات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("الإعدادات", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, softWrap = false) })
             }
         }
 
@@ -393,7 +391,7 @@ fun AccountScreen(
                     ) {
                         Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("حذف الحساب (رابط مؤقت 5 دقائق بالإيميل)", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("حذف الحساب", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }

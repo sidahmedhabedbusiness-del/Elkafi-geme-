@@ -67,8 +67,14 @@ object NotificationHelper {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val logoBmp = runCatching {
+            android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.elkafi_logo)
+        }.getOrNull()
         val notif = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setLargeIcon(logoBmp)
+            .setColor(0xFFE11D48.toInt())
+            .setSubText("الكافي للألعاب")
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
