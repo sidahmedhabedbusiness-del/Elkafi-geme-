@@ -1082,9 +1082,11 @@ export function renderAdminPage() {
         $('admSponsorsList').innerHTML = sps.length ? sps.map((o) =>
           '<div style="padding:9px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">' +
           '<div class="row" style="justify-content:space-between;"><strong>' + esc(o.title) + '</strong><span class="badge badge-gold">' + o.amount_mru + ' MRU • ' + esc(o.status) + '</span></div>' +
-          '<div class="adm-muted">' + esc(o.advertiser_name + ' (' + o.contact_phone + ') • ' + o.payment_method + ' TX:' + o.tx_ref) + '</div>' +
-          (o.status === 'pending' ? '<div class="row" style="gap:6px;margin-top:6px;"><button class="btn btn-ok btn-xs" type="button" data-spn-dec="approved" data-spn-id="' + o.id + '">تأكيد وتفعيل</button><button class="btn btn-danger btn-xs" type="button" data-spn-dec="rejected" data-spn-id="' + o.id + '">رفض</button></div>' : '') +
-          '</div>'
+          '<div class="adm-muted">' + esc(o.advertiser_name + ' (' + o.contact_phone + ') • ' + o.payment_method + ' TX:' + o.tx_ref) + (o.target_url ? ' • <a href="' + esc(o.target_url) + '" target="_blank" style="color:var(--accent);">الرابط</a>' : '') + '</div>' +
+          '<div class="row" style="gap:6px;margin-top:6px;">' +
+          (o.status === 'pending' ? '<button class="btn btn-ok btn-xs" type="button" data-spn-dec="approved" data-spn-id="' + o.id + '">تأكيد وتفعيل</button><button class="btn btn-danger btn-xs" type="button" data-spn-dec="rejected" data-spn-id="' + o.id + '">رفض</button>' : '') +
+          '<button class="btn btn-soft btn-xs" type="button" data-spn-del="' + o.id + '">حذف</button>' +
+          '</div></div>'
         ).join('') : '<div class="empty">لا توجد طلبات رعاية</div>';
         const rws = rw.items || [];
         $('admRewardsList').innerHTML = rws.map((it) =>
@@ -1487,6 +1489,8 @@ export function renderAdminPage() {
         if (rd) { const note = prompt('ملاحظة للاعب (اختياري):', '') || ''; try { await api('/api/admin/redemptions/' + rd.dataset.rdmId + '/decision', { method: 'POST', body: { status: rd.dataset.rdmDec, note } }); toast('تم تحديث الطلب'); loadEconomy(); } catch (err) { toast(err.message); } return; }
         const sp = e.target.closest('[data-spn-dec]');
         if (sp) { const note = prompt('ملاحظة للمعلن (اختياري):', '') || ''; try { await api('/api/admin/sponsors/' + sp.dataset.spnId + '/decision', { method: 'POST', body: { status: sp.dataset.spnDec, note } }); toast('تم تحديث طلب الرعاية'); loadEconomy(); } catch (err) { toast(err.message); } return; }
+        const spDel = e.target.closest('[data-spn-del]');
+        if (spDel && confirm('حذف طلب الرعاية نهائياً؟')) { try { await api('/api/admin/sponsors/' + spDel.dataset.spnDel, { method: 'DELETE' }); toast('تم حذف طلب الرعاية'); loadEconomy(); } catch (err) { toast(err.message); } return; }
         const rwd = e.target.closest('[data-rw-del]');
         if (rwd && confirm('حذف الجائزة من المتجر؟')) { await api('/api/admin/rewards/' + rwd.dataset.rwDel, { method: 'DELETE' }); loadEconomy(); }
       });

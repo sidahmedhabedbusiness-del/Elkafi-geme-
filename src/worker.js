@@ -3957,6 +3957,26 @@ self.addEventListener('fetch', (e) => {
         await logAudit(env, u.id, `sponsor_${b.status}`, 'sponsor_order', o.id, { amountMru: o.amount_mru, note });
         return json({ ok: true });
       }
+      const admSpnIdM = path.match(/^\/api\/admin\/sponsors\/([^/]+)$/);
+      if (admSpnIdM && method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM sponsor_orders WHERE id = ?').bind(admSpnIdM[1]).run();
+        await logAudit(env, u.id, 'sponsor_deleted', 'sponsor_order', admSpnIdM[1], {});
+        return json({ ok: true });
+      }
+      if (admSpnIdM && method === 'PUT') {
+        const b = await readJson(req);
+        const sets = []; const params = [];
+        if (b?.title != null) { sets.push('title = ?'); params.push(String(b.title).trim().slice(0, 120)); }
+        if (b?.description != null) { sets.push('description = ?'); params.push(String(b.description).trim().slice(0, 300)); }
+        if (b?.targetUrl != null) { sets.push('target_url = ?'); params.push(String(b.targetUrl).trim().slice(0, 500)); }
+        if (b?.imageUrl != null) { sets.push('image_url = ?'); params.push(String(b.imageUrl).trim().slice(0, 500)); }
+        if (b?.amountMru != null) { sets.push('amount_mru = ?'); params.push(Math.max(0, Number(b.amountMru || 0))); }
+        if (b?.adminNote != null) { sets.push('admin_note = ?'); params.push(String(b.adminNote).trim().slice(0, 200)); }
+        if (!sets.length) return err('no_changes', 'لا توجد تعديلات', 400);
+        await env.DB.prepare(`UPDATE sponsor_orders SET ${sets.join(', ')} WHERE id = ?`).bind(...params, admSpnIdM[1]).run();
+        await logAudit(env, u.id, 'sponsor_updated', 'sponsor_order', admSpnIdM[1], {});
+        return json({ ok: true });
+      }
       if (path === '/api/admin/settlements' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT * FROM revenue_settlements ORDER BY created_at DESC LIMIT 24').all().catch(() => ({ results: [] }));
         return json({ settlements: results || [] });
