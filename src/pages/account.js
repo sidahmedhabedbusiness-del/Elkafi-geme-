@@ -843,7 +843,7 @@ export function renderAccountPage() {
           const appId = (f && f.adgemAppId) || '';
           if (!appId) { window.ekgToast('أضف AdGem App ID في لوحة التحكم → الإعدادات لتفعيل العروض'); return; }
           const pid = encodeURIComponent((u && u.id) || '');
-          window.open('https://api.adgem.com/v1/wall?appid=' + encodeURIComponent(appId) + '&playerid=' + pid, '_blank', 'noopener');
+          window.open('https://adunits.adgem.com/wall?appid=' + encodeURIComponent(appId) + '&playerid=' + pid, '_blank', 'noopener');
         } catch { window.ekgToast('تعذر فتح جدار العروض حالياً'); }
       });
       if ($('verifyEmailBtn')) $('verifyEmailBtn').addEventListener('click', async () => {
