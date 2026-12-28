@@ -350,6 +350,23 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
             if (action === 'remove') { localStorage.removeItem(lsKey); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true }); }
           }
           if (module === 'user' && action === 'getInfo') { const u = window.ekgUser; return replySdk(srcWin, replyOrigin, msg.sdk, reqId, u ? { id: u.id, displayName: u.displayName || u.display_name, xp: u.xp } : null); }
+          if (module === 'user' && action === 'getStats') { const st = await window.ekgApi('/api/account/stats').catch(() => null); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, st); }
+          if (module === 'rewards' && action === 'balance') { const w = await window.ekgApi('/api/wallet').catch(() => ({ coinsBalance: 0 })); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { coins: Number(w.coinsBalance || 0) }); }
+          if (module === 'rewards' && action === 'openStore') { window.open('/account', '_blank', 'noopener'); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true }); }
+          if (module === 'rewards' && action === 'redeemPromo') { const r = await window.ekgApi('/api/promos/redeem', { method: 'POST', body: { code: payload.code } }); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, r); }
+          if (module === 'rewards' && action === 'watchAd') {
+            if (typeof window.ekgShowTgRewardedAd === 'function' && typeof window.show_11175039 === 'function') {
+              let out = { ok: false };
+              await window.ekgShowTgRewardedAd(async () => { out = await window.ekgApi('/api/account/ad-reward', { method: 'POST' }).catch(() => ({ ok: false })); });
+              return replySdk(srcWin, replyOrigin, msg.sdk, reqId, out);
+            }
+            const adRes = await showAdBreak('rewarded');
+            if (adRes && adRes.rewarded) {
+              const r = await window.ekgApi('/api/account/ad-reward', { method: 'POST' }).catch(() => ({ ok: false }));
+              return replySdk(srcWin, replyOrigin, msg.sdk, reqId, Object.assign(adRes, r));
+            }
+            return replySdk(srcWin, replyOrigin, msg.sdk, reqId, adRes || { ok: false });
+          }
           if (module === 'ui' && action === 'toast') { window.ekgToast(payload.message || ''); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true }); }
           if (module === 'ui' && action === 'fullscreen') { toggleFs(); return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true }); }
           return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true });
