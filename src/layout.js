@@ -36,6 +36,7 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '', ogTitle
 <meta name="theme-color" content="#090b10" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
+<meta name="monetag" content="5b80400288386bf972cdf170eb0ec735" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <title>${escAttr(title)} — الكافي للألعاب</title>
