@@ -421,18 +421,9 @@ fun AccountScreen(
                     var adgemUrl by remember { mutableStateOf("") }
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                runCatching { api.getAdgemAppId() }
-                                    .onSuccess { appId ->
-                                        if (appId.isBlank()) {
-                                            onToast("أضف AdGem App ID في لوحة التحكم → الإعدادات أولاً")
-                                        } else {
-                                            adgemUrl = "https://adunits.adgem.com/wall?appid=${java.net.URLEncoder.encode(appId, "UTF-8")}&playerid=${java.net.URLEncoder.encode(user.id, "UTF-8")}"
-                                            showAdgemWall = true
-                                        }
-                                    }
-                                    .onFailure { onToast("تعذر تحميل جدار العروض حالياً") }
-                            }
+                            val androidAdgemId = "34262"
+                            adgemUrl = "https://adunits.adgem.com/wall?appid=$androidAdgemId&playerid=${java.net.URLEncoder.encode(user.id, "UTF-8")}"
+                            showAdgemWall = true
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
