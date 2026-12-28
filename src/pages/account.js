@@ -96,6 +96,16 @@ export function renderAccountPage() {
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:14px;">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <strong style="font-size:13.5px;display:block;">🎯 مهام وعروض AdGem</strong>
+            <span style="font-size:12px;color:var(--muted);">أكمل المهام أو جرّب تطبيقات واربح كوينز إضافية تلقائياً</span>
+          </div>
+          <button class="btn btn-soft btn-sm" type="button" id="openAdgemBtn">فتح العروض</button>
+        </div>
+      </div>
+
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
         <button class="tab-btn" type="button" data-tab="rewards">المكافآت</button>
@@ -826,6 +836,15 @@ export function renderAccountPage() {
           window.ekgToast(err.message || 'تعذر تشغيل الإعلان حالياً');
           btn.disabled = false;
         }
+      });
+      if ($('openAdgemBtn')) $('openAdgemBtn').addEventListener('click', async () => {
+        try {
+          const f = await (window.ekgFeaturesReady || Promise.resolve({}));
+          const appId = (f && f.adgemAppId) || '';
+          if (!appId) { window.ekgToast('أضف AdGem App ID في لوحة التحكم → الإعدادات لتفعيل العروض'); return; }
+          const pid = encodeURIComponent((u && u.id) || '');
+          window.open('https://api.adgem.com/v1/wall?appid=' + encodeURIComponent(appId) + '&playerid=' + pid, '_blank', 'noopener');
+        } catch { window.ekgToast('تعذر فتح جدار العروض حالياً'); }
       });
       if ($('verifyEmailBtn')) $('verifyEmailBtn').addEventListener('click', async () => {
         try {

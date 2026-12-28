@@ -1120,18 +1120,58 @@ self.addEventListener('fetch', (e) => {
 
     // PUBLIC FEATURES & FLAGS
     if (path === '/api/features' && method === 'GET') {
-      const [featuredGameId, announcement, maint, rawFlags, maxMb, allowReg, googleClientId] = await Promise.all([
+      const [featuredGameId, announcement, maint, rawFlags, maxMb, allowReg, googleClientId, adgemAppId] = await Promise.all([
         getSetting(env, 'featured_game_id', ''),
         getSetting(env, 'announcement_text', ''),
         isMaintenanceOn(env),
         getSetting(env, 'feature_flags', ''),
         getSetting(env, 'max_bundle_mb', '25'),
         getSetting(env, 'allow_public_registration', 'true'),
-        getSetting(env, 'google_client_id', '')
+        getSetting(env, 'google_client_id', ''),
+        getSetting(env, 'adgem_app_id', '')
       ]);
       let flags = { offline: true, chat: true, challenges: true, virtual_dpad: true, ai_recommend: true, leaderboard: true, cloud_save: true };
       try { if (rawFlags) flags = { ...flags, ...JSON.parse(rawFlags) }; } catch {}
-      return json({ featuredGameId, announcement, maintenance: maint, flags, maxBundleMb: Number(maxMb || 25), allowRegistration: allowReg !== 'false', googleClientId: String(googleClientId || '').trim() });
+      return json({ featuredGameId, announcement, maintenance: maint, flags, maxBundleMb: Number(maxMb || 25), allowRegistration: allowReg !== 'false', googleClientId: String(googleClientId || '').trim(), adgemAppId: String(adgemAppId || '').trim() });
+    }
+
+    // ADGEM OFFERWALL S2S POSTBACK (GET /api/postback/adgem?user_id=...&amount=...&transaction_id=...&secret=...)
+    if (path === '/api/postback/adgem' && method === 'GET') {
+      const storedSecret = String(await getSetting(env, 'adgem_postback_secret', '')).trim();
+      const providedSecret = String(url.searchParams.get('secret') || '').trim();
+      if (!storedSecret || !providedSecret || !constantTimeEqual(providedSecret, storedSecret)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      const userId = String(url.searchParams.get('user_id') || url.searchParams.get('player_id') || '').trim();
+      const txId = String(url.searchParams.get('transaction_id') || url.searchParams.get('tx_id') || '').trim();
+      const amount = Math.floor(Number(url.searchParams.get('amount') || 0));
+      if (!userId || !txId || amount <= 0 || amount > 50000) {
+        return new Response('Invalid params', { status: 400 });
+      }
+      const existing = await env.DB.prepare(
+        "SELECT id FROM coin_transactions WHERE kind = 'offerwall' AND ref_id = ? LIMIT 1"
+      ).bind(txId).first().catch(() => null);
+      if (existing) return new Response('OK', { status: 200 });
+
+      const userRow = await env.DB.prepare('SELECT id FROM users WHERE id = ? LIMIT 1').bind(userId).first().catch(() => null);
+      if (!userRow) return new Response('User not found', { status: 404 });
+
+      const ts = nowSec();
+      const offerName = String(url.searchParams.get('offer_name') || 'مهمة AdGem').slice(0, 80);
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             coins_balance = coins_balance + excluded.coins_balance,
+             total_earned = total_earned + excluded.total_earned,
+             updated_at = excluded.updated_at`
+        ).bind(userId, amount, amount, ts),
+        env.DB.prepare(
+          `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'offerwall', ?, ?, ?)`
+        ).bind(uid(), userId, amount, txId, `AdGem: ${offerName}`, ts)
+      ]);
+      await notifyUser(env, userId, 'reward', `مبروك! ربحت +${amount} كوينز من AdGem 🎯`, `تم التحقق من إكمال: ${offerName}`, '/account').catch(() => {});
+      return new Response('OK', { status: 200 });
     }
 
     // WORKERS AI GAME RECOMMENDER
@@ -3623,14 +3663,14 @@ self.addEventListener('fetch', (e) => {
           'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id', 'google_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
           'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled',
-          'resend_api_key', 'from_email',
+          'resend_api_key', 'from_email', 'adgem_app_id', 'adgem_postback_secret',
           'mru_per_usd', 'referral_bonus_coins', 'referral_invitee_coins', 'tip_platform_fee_pct',
           'pay_bankily_number', 'pay_sedad_number', 'pay_masrvi_number', 'monthly_reward_budget_mru'
         ];
         for (const k of allowedKeys) {
           if (!b || !(k in b)) continue;
           let val = String(b[k] ?? '').trim();
-          if ((k === 'telegram_bot_token' || k === 'resend_api_key') && val === '***REDACTED***') continue;
+          if ((k === 'telegram_bot_token' || k === 'resend_api_key' || k === 'adgem_postback_secret') && val === '***REDACTED***') continue;
           if (k === 'telegram_chat_id' || k === 'telegram_tournaments_chat_id') {
             const m = val.match(/^https?:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)\/?$/i);
             if (m) val = '@' + m[1];

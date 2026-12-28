@@ -531,6 +531,10 @@ export function renderAdminPage() {
                   <div class="field"><label>Resend API Key (لإرسال روابط التفعيل والحذف بالإيميل)</label><input class="input" id="setResendKey" dir="ltr" type="password" autocomplete="off" placeholder="re_..." /></div>
                   <div class="field"><label>بريد الإرسال (From Email)</label><input class="input" id="setFromEmail" dir="ltr" placeholder="noreply@elkafi.app" /></div>
                 </div>
+                <div class="grid-2">
+                  <div class="field"><label>AdGem App ID (جدار العروض والمهام)</label><input class="input" id="setAdgemAppId" dir="ltr" placeholder="مثال: 12345" /></div>
+                  <div class="field"><label>AdGem Postback Secret</label><input class="input" id="setAdgemSecret" dir="ltr" type="password" autocomplete="off" placeholder="مفتاح سري للتحقق من S2S" /></div>
+                </div>
               </div>
               <div class="adm-sep">
                 <strong style="display:block;font-size:13.5px;margin-bottom:8px;">💰 إعدادات الدفع المحلي (موريتانيا) والكوينز</strong>
@@ -1163,6 +1167,8 @@ export function renderAdminPage() {
         $('setGoogleClientId').value = cfg.google_client_id || '';
         $('setResendKey').value = cfg.resend_api_key || '';
         $('setFromEmail').value = cfg.from_email || '';
+        $('setAdgemAppId').value = cfg.adgem_app_id || '';
+        $('setAdgemSecret').value = cfg.adgem_postback_secret || '';
         $('setBankily').value = cfg.pay_bankily_number || '';
         $('setSedad').value = cfg.pay_sedad_number || '';
         $('setMasrvi').value = cfg.pay_masrvi_number || '';
@@ -1330,6 +1336,8 @@ export function renderAdminPage() {
               google_client_id: $('setGoogleClientId').value.trim(),
               resend_api_key: $('setResendKey').value.trim(),
               from_email: $('setFromEmail').value.trim(),
+              adgem_app_id: $('setAdgemAppId').value.trim(),
+              adgem_postback_secret: $('setAdgemSecret').value.trim(),
               pay_bankily_number: $('setBankily').value.trim(),
               pay_sedad_number: $('setSedad').value.trim(),
               pay_masrvi_number: $('setMasrvi').value.trim(),
