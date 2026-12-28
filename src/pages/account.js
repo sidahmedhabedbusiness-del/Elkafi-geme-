@@ -86,6 +86,16 @@ export function renderAccountPage() {
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:14px;">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <strong style="font-size:13.5px;display:block;">🎬 شاهد إعلان واربح كوينز</strong>
+            <span style="font-size:12px;color:var(--muted);">+5 كوينز لكل إعلان (حتى 10 يومياً داخل تلجرام)</span>
+          </div>
+          <button class="btn btn-primary btn-sm" type="button" id="watchAdCoinBtn">شاهد واربح +5</button>
+        </div>
+      </div>
+
       <div class="tabs" id="accTabs">
         <button class="tab-btn active" type="button" data-tab="overview">النشاط والإنجازات</button>
         <button class="tab-btn" type="button" data-tab="rewards">المكافآت</button>
@@ -760,6 +770,24 @@ export function renderAccountPage() {
           window.ekgToast(res.message || 'تم تفعيل الكود بنجاح!');
           if (inp) inp.value = '';
         } catch (err) { window.ekgToast(err.message); }
+      });
+      if ($('watchAdCoinBtn')) $('watchAdCoinBtn').addEventListener('click', async () => {
+        const btn = $('watchAdCoinBtn');
+        btn.disabled = true;
+        try {
+          if (typeof window.ekgShowTgRewardedAd === 'function' && typeof window.show_11175039 === 'function') {
+            await window.ekgShowTgRewardedAd(async () => {
+              const res = await window.ekgApi('/api/account/ad-reward', { method: 'POST' });
+              window.ekgToast(res.message || '🎉 تم إضافة +5 كوينز!');
+            });
+          } else {
+            window.ekgToast('افتح المنصة من بوت تلجرام (@elkafi_game) لمشاهدة الإعلان وربح الكوينز');
+          }
+        } catch (err) {
+          window.ekgToast(err.message || 'تعذر تشغيل الإعلان حالياً');
+        } finally {
+          btn.disabled = false;
+        }
       });
       if ($('verifyEmailBtn')) $('verifyEmailBtn').addEventListener('click', async () => {
         try {

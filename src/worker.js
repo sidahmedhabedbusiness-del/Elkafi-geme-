@@ -1836,10 +1836,37 @@ self.addEventListener('fetch', (e) => {
           ).bind(uid(), u.id, rewardVal, promo.id, `كود ترويجي: ${code}`, ts)
         );
       }
-      await env.DB.batch(stmts);
+      try {
+        await env.DB.batch(stmts);
+      } catch (e) {
+        return err('redeem_failed', 'تعذر تفعيل الكود: ' + String(e?.message || e).slice(0, 120), 400);
+      }
       const label = rewardType === 'xp' ? `${rewardVal} XP` : `${rewardVal} كوينز`;
-      await notifyUser(env, u.id, 'reward', `مبروك! حصلت على ${label} 🎁`, `تم تفعيل الكود الترويجي ${code} بنجاح.`, '/account');
+      await notifyUser(env, u.id, 'reward', `مبروك! حصلت على ${label} 🎁`, `تم تفعيل الكود الترويجي ${code} بنجاح.`, '/account').catch(() => {});
       return json({ ok: true, code, rewardType, rewardValue: rewardVal, message: `🎉 مبروك! تم إضافة ${label} إلى حسابك.` });
+    }
+
+    // REWARDED AD CLAIM (Telegram Mini App Monetag / Rewarded Ads)
+    if (path === '/api/account/ad-reward' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const rl = await rateLimit(env, `adrew:${u.id}`, 10, 86400);
+      if (!rl.ok) return err('daily_cap', 'وصلت للحد اليومي (10 إعلانات)، عد غداً!', 429);
+      const ts = nowSec();
+      const coins = 5;
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             coins_balance = coins_balance + excluded.coins_balance,
+             total_earned = total_earned + excluded.total_earned,
+             updated_at = excluded.updated_at`
+        ).bind(u.id, coins, coins, ts),
+        env.DB.prepare(
+          `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'ad_reward', ?, 'مكافأة مشاهدة إعلان', ?)`
+        ).bind(uid(), u.id, coins, 'monetag_11175039', ts)
+      ]);
+      return json({ ok: true, coinsAdded: coins, message: `🎉 تم إضافة +${coins} كوينز إلى محفظتك!` });
     }
 
     if (path === '/api/account/spin' && method === 'GET') {
