@@ -2918,7 +2918,21 @@ self.addEventListener('fetch', (e) => {
         const safeRel = sanitizeRelativePath(relPathRaw || file.name);
         const ext = (safeRel.split('.').pop() || '').toLowerCase();
         if (!safeRel || !MIME[ext]) return err('invalid_type', `نوع الملف غير مسموح: ${ext || 'unknown'}`, 400);
-        const rawBuf = await file.arrayBuffer();
+        let rawBuf = await file.arrayBuffer();
+        let sdkInjected = false;
+        if (ext === 'html' || ext === 'htm') {
+          let htmlTxt = new TextDecoder('utf-8').decode(rawBuf);
+          if (!/play-sdk\.js|ElKafiPlaySDK/i.test(htmlTxt)) {
+            const sdkTag = `<script src="${portalOrigin}/play-sdk.js"></script>`;
+            if (/<head[^>]*>/i.test(htmlTxt)) {
+              htmlTxt = htmlTxt.replace(/<head[^>]*>/i, (m) => `${m}\n${sdkTag}`);
+            } else {
+              htmlTxt = `${sdkTag}\n${htmlTxt}`;
+            }
+            rawBuf = new TextEncoder().encode(htmlTxt).buffer;
+            sdkInjected = true;
+          }
+        }
         const maxMb = Math.max(5, Number(await getSetting(env, 'max_bundle_mb', '25')));
         const verRow = await env.DB.prepare('SELECT bundle_size_kb FROM game_versions WHERE id = ?').bind(versionId).first();
         const storedEstimateKb = Math.round(rawBuf.byteLength / 1024);
@@ -2938,7 +2952,7 @@ self.addEventListener('fetch', (e) => {
           env.DB.prepare(`INSERT INTO file_compression_stats (id, game_id, version_id, file_name, raw_bytes, stored_bytes, encoding, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
             .bind(uid(), gameId, versionId, safeRel, rawBuf.byteLength, finalBuf.byteLength, encoding, nowSec())
         ]);
-        return json({ ok: true, versionId, fileName: safeRel, rawBytes: rawBuf.byteLength, storedBytes: finalBuf.byteLength, encoding });
+        return json({ ok: true, versionId, fileName: safeRel, rawBytes: rawBuf.byteLength, storedBytes: finalBuf.byteLength, encoding, sdkInjected });
       }
 
       const devEdit = path.match(/^\/api\/dev\/games\/([^/]+)$/);

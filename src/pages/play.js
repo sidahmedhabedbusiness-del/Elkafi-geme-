@@ -43,6 +43,13 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       .action-pad { display: flex; flex-direction: column; gap: 8px; pointer-events: auto; opacity: .85; user-select: none; touch-action: none; }
       .act-btn { width: 52px; height: 52px; border-radius: 50%; border: 2px solid rgba(212,168,83,.65); background: rgba(16,20,31,.86); color: #f0cf82; font-weight: 900; font-size: 15px; cursor: pointer; }
       .act-btn.sec { width: 44px; height: 44px; border-color: rgba(56,189,248,.6); color: #38bdf8; font-size: 13px; align-self: flex-end; }
+      body.controls-only .topbar, body.controls-only .mobile-dock, body.controls-only footer,
+      body.controls-only .play-head, body.controls-only .play-actions, body.controls-only #playTabs,
+      body.controls-only .tab-panel, body.controls-only .challenge-bar { display: none !important; }
+      body.controls-only { padding-bottom: 0 !important; overflow: hidden !important; }
+      body.controls-only .page-shell { max-width: 100%; padding: 0; }
+      body.controls-only .play-frame-wrap { position: fixed; inset: 0; height: 100dvh; border-radius: 0; z-index: 60; }
+      body.controls-only #theaterExitBtn { display: inline-flex !important; position: fixed; top: 10px; right: 10px; z-index: 75; }
 
       .lb-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 11px; background: var(--surface-2); }
       .lb-row.me { background: var(--accent-soft); border: 1px solid var(--border-strong); }
@@ -105,6 +112,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       <button class="btn btn-soft btn-sm" type="button" id="shareBtn">مشاركة</button>
       <button class="btn btn-soft btn-sm" type="button" id="dpadBtn">أزرار لمس</button>
       <button class="btn btn-soft btn-sm" type="button" id="padModeBtn" style="display:none;">أسهم</button>
+      <button class="btn btn-primary btn-sm" type="button" id="focusPadBtn" style="display:none;">أزرار فقط</button>
       <button class="btn btn-soft btn-sm" type="button" id="muteBtn">كتم</button>
       <button class="btn btn-soft btn-sm" type="button" id="reloadBtn">إعادة</button>
       <button class="btn btn-soft btn-sm" type="button" id="theaterBtn">سينما</button>
@@ -359,7 +367,17 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
 
       const PAD_KEYS = { arrows: { up: ['ArrowUp','ArrowUp'], down: ['ArrowDown','ArrowDown'], left: ['ArrowLeft','ArrowLeft'], right: ['ArrowRight','ArrowRight'] }, wasd: { up: ['w','KeyW'], down: ['s','KeyS'], left: ['a','KeyA'], right: ['d','KeyD'] } };
       function sendPadKey(ev, key, code) { try { if (ev === 'keydown' && navigator.vibrate) navigator.vibrate(12); frameEl.contentWindow.postMessage({ type: 'elkafi:key', event: ev, key, code }, PLAY_ORIGIN); } catch {} }
-      $('dpadBtn').addEventListener('click', () => { const on = $('gamepadLayer').classList.toggle('show'); $('padModeBtn').style.display = on ? 'inline-flex' : 'none'; });
+      $('dpadBtn').addEventListener('click', () => {
+        const on = $('gamepadLayer').classList.toggle('show');
+        $('padModeBtn').style.display = on ? 'inline-flex' : 'none';
+        $('focusPadBtn').style.display = on ? 'inline-flex' : 'none';
+        if (!on) document.body.classList.remove('controls-only');
+      });
+      $('focusPadBtn').addEventListener('click', () => {
+        $('gamepadLayer').classList.add('show');
+        document.body.classList.toggle('controls-only');
+      });
+      $('theaterExitBtn').addEventListener('click', () => { document.body.classList.remove('controls-only'); });
       $('padModeBtn').addEventListener('click', () => { useWasd = !useWasd; $('padModeBtn').textContent = useWasd ? 'WASD' : 'أسهم'; });
       $('gamepadLayer').querySelectorAll('[data-pad]').forEach((b) => {
         const fire = (t) => { const p = (useWasd ? PAD_KEYS.wasd : PAD_KEYS.arrows)[b.dataset.pad]; if (p) sendPadKey(t, p[0], p[1]); };
