@@ -276,12 +276,19 @@ async function sendTournamentTelegram(env, mode, trn, extra = {}) {
       btnLabel = '🚀 تحطيم الرقم القياسي';
     }
 
+    const botUser = String(await getSetting(env, 'telegram_bot_username', '')).trim().replace(/^@/, '');
+    const tgMiniUrl = botUser ? `https://t.me/${botUser}?startapp=home` : `${portalOrigin}/home`;
     return await tgApi(token, 'sendMessage', {
       chat_id: chatId,
       text: htmlText,
       parse_mode: 'HTML',
       disable_web_page_preview: true,
-      reply_markup: { inline_keyboard: [[{ text: btnLabel, url: playUrl }]] }
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: btnLabel, url: playUrl }],
+          [{ text: '🎮 العب الآن عبر تلجرام', url: tgMiniUrl }]
+        ]
+      }
     });
   } catch {
     return { ok: false, reason: 'error' };
@@ -466,9 +473,12 @@ async function notifyUser(env, userId, kind, title, body = '', link = '') {
     const text = `🔔 <b>${escHtml(cleanTitle)}</b>` + (cleanBody ? `\n${escHtml(cleanBody)}` : '');
     const fullUrl = cleanLink ? (cleanLink.startsWith('/') ? `${portalOrigin}${cleanLink}` : cleanLink) : '';
     const payload = { chat_id: linkRow.chat_id, text, parse_mode: 'HTML' };
+    const rows = [];
     if (fullUrl && /^https:\/\//i.test(fullUrl)) {
-      payload.reply_markup = { inline_keyboard: [[{ text: 'فتح في الكافي للألعاب', url: fullUrl }]] };
+      rows.push([{ text: 'فتح في الكافي للألعاب', url: fullUrl }]);
     }
+    rows.push([{ text: '🎮 العب الآن عبر تلجرام', web_app: { url: `${portalOrigin}/home` } }]);
+    payload.reply_markup = { inline_keyboard: rows };
     await tgApi(token, 'sendMessage', payload);
   } catch {}
 }
