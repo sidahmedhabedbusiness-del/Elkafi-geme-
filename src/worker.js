@@ -1818,16 +1818,22 @@ self.addEventListener('fetch', (e) => {
       const rewardType = promo.reward_type === 'xp' ? 'xp' : 'coins';
       const stmts = [
         env.DB.prepare('UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses').bind(promo.id),
-        env.DB.prepare('INSERT INTO promo_redemptions (promo_id, user_id, redeemed_at) VALUES (?, ?, ?)').bind(promo.id, u.id, ts)
+        env.DB.prepare('INSERT INTO promo_redemptions (id, promo_id, user_id, created_at) VALUES (?, ?, ?, ?)').bind(uid(), promo.id, u.id, ts)
       ];
       if (rewardType === 'xp') {
         stmts.push(env.DB.prepare('UPDATE users SET xp = COALESCE(xp, 0) + ? WHERE id = ?').bind(rewardVal, u.id));
       } else {
         stmts.push(
           env.DB.prepare(
-            `INSERT INTO user_wallets (user_id, coins, total_earned, updated_at) VALUES (?, ?, ?, ?)
-             ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins, total_earned = total_earned + excluded.total_earned, updated_at = excluded.updated_at`
-          ).bind(u.id, rewardVal, rewardVal, ts)
+            `INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET
+               coins_balance = coins_balance + excluded.coins_balance,
+               total_earned = total_earned + excluded.total_earned,
+               updated_at = excluded.updated_at`
+          ).bind(u.id, rewardVal, rewardVal, ts),
+          env.DB.prepare(
+            `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'promo', ?, ?, ?)`
+          ).bind(uid(), u.id, rewardVal, promo.id, `كود ترويجي: ${code}`, ts)
         );
       }
       await env.DB.batch(stmts);
