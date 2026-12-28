@@ -417,6 +417,68 @@ fun AccountScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
+                    var showAdgemWall by remember { mutableStateOf(false) }
+                    var adgemUrl by remember { mutableStateOf("") }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                runCatching { api.getAdgemAppId() }
+                                    .onSuccess { appId ->
+                                        if (appId.isBlank()) {
+                                            onToast("أضف AdGem App ID في لوحة التحكم → الإعدادات أولاً")
+                                        } else {
+                                            adgemUrl = "https://adunits.adgem.com/wall?appid=${java.net.URLEncoder.encode(appId, "UTF-8")}&playerid=${java.net.URLEncoder.encode(user.id, "UTF-8")}"
+                                            showAdgemWall = true
+                                        }
+                                    }
+                                    .onFailure { onToast("تعذر تحميل جدار العروض حالياً") }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("مهام وعروض AdGem", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                    if (showAdgemWall && adgemUrl.isNotBlank()) {
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = { showAdgemWall = false; refreshAccount() },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.88f)
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("🎯 مهام وعروض AdGem", fontWeight = FontWeight.Black, fontSize = 15.sp)
+                                        IconButton(onClick = { showAdgemWall = false; refreshAccount() }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "إغلاق")
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    androidx.compose.ui.viewinterop.AndroidView(
+                                        factory = { viewCtx ->
+                                            android.webkit.WebView(viewCtx).apply {
+                                                settings.javaScriptEnabled = true
+                                                settings.domStorageEnabled = true
+                                                webViewClient = android.webkit.WebViewClient()
+                                                loadUrl(adgemUrl)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
                             scope.launch {
