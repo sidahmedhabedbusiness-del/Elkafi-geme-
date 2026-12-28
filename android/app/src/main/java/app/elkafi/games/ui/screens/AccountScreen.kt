@@ -374,7 +374,7 @@ fun AccountScreen(
                         Text("شاهد إعلان واربح +5 كوينز", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                     if (showRewardAd) {
-                        var left by remember { mutableStateOf(5) }
+                        var left by remember { mutableStateOf(15) }
                         var claiming by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
                             while (left > 0) {
@@ -387,7 +387,7 @@ fun AccountScreen(
                             title = { Text("إعلان بمكافأة (+5 كوينز)", fontWeight = FontWeight.Black) },
                             text = {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    app.elkafi.games.ui.components.ElkafiAdSlot(api = api, placement = "banner_home")
+                                    app.elkafi.games.ui.components.ElkafiAdSlot(api = api, placement = "banner_home", isOffline = false)
                                     Text(
                                         if (left > 0) "انتظر $left ثوانٍ لاستلام مكافأتك..." else "جاهز! اضغط لاستلام +5 كوينز",
                                         fontWeight = FontWeight.Bold,

@@ -802,11 +802,11 @@ export function renderAccountPage() {
               '<div style="margin:10px auto;border-radius:12px;overflow:hidden;background:var(--surface-2);padding:8px;">' +
                 '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;"></iframe>' +
               '</div>' +
-              '<div id="ekgAdCnt" style="font-size:28px;font-weight:900;color:var(--accent);margin:8px 0;">5</div>' +
-              '<button type="button" class="btn btn-primary btn-sm" id="ekgAdClaimBtn" disabled style="width:100%;">انتظر 5 ثوانٍ للحصول على المكافأة</button>' +
+              '<div id="ekgAdCnt" style="font-size:28px;font-weight:900;color:var(--accent);margin:8px 0;">15</div>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="ekgAdClaimBtn" disabled style="width:100%;">انتظر 15 ثانية للحصول على المكافأة</button>' +
             '</div>';
           document.body.appendChild(modal);
-          let left = 5;
+          let left = 15;
           const cntEl = modal.querySelector('#ekgAdCnt');
           const claimBtn = modal.querySelector('#ekgAdClaimBtn');
           const timer = setInterval(() => {
