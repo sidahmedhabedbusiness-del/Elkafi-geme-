@@ -372,6 +372,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
         $('padModeBtn').style.display = on ? 'inline-flex' : 'none';
         $('focusPadBtn').style.display = on ? 'inline-flex' : 'none';
         if (!on) document.body.classList.remove('controls-only');
+        try { frameEl.contentWindow.postMessage({ type: 'elkafi:hideNativeControls', hidden: on }, PLAY_ORIGIN); } catch {}
       });
       $('focusPadBtn').addEventListener('click', () => {
         $('gamepadLayer').classList.add('show');
