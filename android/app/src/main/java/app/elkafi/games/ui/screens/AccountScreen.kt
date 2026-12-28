@@ -362,6 +362,61 @@ fun AccountScreen(
                         Text("تسجيل الخروج", color = DangerRed, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(8.dp))
+                    var showRewardAd by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = { showRewardAd = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("شاهد إعلان واربح +5 كوينز", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                    if (showRewardAd) {
+                        var left by remember { mutableStateOf(5) }
+                        var claiming by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            while (left > 0) {
+                                kotlinx.coroutines.delay(1000)
+                                left--
+                            }
+                        }
+                        AlertDialog(
+                            onDismissRequest = { if (!claiming) showRewardAd = false },
+                            title = { Text("إعلان بمكافأة (+5 كوينز)", fontWeight = FontWeight.Black) },
+                            text = {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    app.elkafi.games.ui.components.ElkafiAdSlot(api = api, placement = "banner_home")
+                                    Text(
+                                        if (left > 0) "انتظر $left ثوانٍ لاستلام مكافأتك..." else "جاهز! اضغط لاستلام +5 كوينز",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    enabled = left <= 0 && !claiming,
+                                    onClick = {
+                                        claiming = true
+                                        scope.launch {
+                                            runCatching { api.claimAdReward() }
+                                                .onSuccess { msg -> onToast(msg); refreshAccount() }
+                                                .onFailure { onToast(it.message ?: "تعذر إضافة المكافأة") }
+                                            claiming = false
+                                            showRewardAd = false
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.White)
+                                ) { Text(if (left > 0) "انتظر ($left)" else "استلام +5 كوينز") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { if (!claiming) showRewardAd = false }) { Text("إغلاق") }
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
                             scope.launch {

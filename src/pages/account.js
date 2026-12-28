@@ -90,7 +90,7 @@ export function renderAccountPage() {
         <div class="row" style="justify-content:space-between;align-items:center;gap:10px;">
           <div>
             <strong style="font-size:13.5px;display:block;">🎬 شاهد إعلان واربح كوينز</strong>
-            <span style="font-size:12px;color:var(--muted);">+5 كوينز لكل إعلان (حتى 10 يومياً داخل تلجرام)</span>
+            <span style="font-size:12px;color:var(--muted);">+5 كوينز لكل إعلان (حتى 10 يومياً على الويب وتلجرام)</span>
           </div>
           <button class="btn btn-primary btn-sm" type="button" id="watchAdCoinBtn">شاهد واربح +5</button>
         </div>
@@ -780,12 +780,50 @@ export function renderAccountPage() {
               const res = await window.ekgApi('/api/account/ad-reward', { method: 'POST' });
               window.ekgToast(res.message || '🎉 تم إضافة +5 كوينز!');
             });
-          } else {
-            window.ekgToast('افتح المنصة من بوت تلجرام (@elkafi_game) لمشاهدة الإعلان وربح الكوينز');
+            btn.disabled = false;
+            return;
           }
+          // Regular web fallback: sleek frosted-glass A-ADS 2467328 rewarded modal with 5s countdown
+          const modal = document.createElement('div');
+          modal.className = 'modal-bg open';
+          modal.innerHTML =
+            '<div class="modal-box" style="text-align:center;">' +
+              '<span class="badge badge-gold" style="margin-bottom:10px;">إعلان بمكافأة (+5 كوينز)</span>' +
+              '<div style="margin:10px auto;border-radius:12px;overflow:hidden;background:var(--surface-2);padding:8px;">' +
+                '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;"></iframe>' +
+              '</div>' +
+              '<div id="ekgAdCnt" style="font-size:28px;font-weight:900;color:var(--accent);margin:8px 0;">5</div>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="ekgAdClaimBtn" disabled style="width:100%;">انتظر 5 ثوانٍ للحصول على المكافأة</button>' +
+            '</div>';
+          document.body.appendChild(modal);
+          let left = 5;
+          const cntEl = modal.querySelector('#ekgAdCnt');
+          const claimBtn = modal.querySelector('#ekgAdClaimBtn');
+          const timer = setInterval(() => {
+            left--;
+            if (cntEl) cntEl.textContent = left > 0 ? String(left) : '✓';
+            if (left <= 0) {
+              clearInterval(timer);
+              claimBtn.disabled = false;
+              claimBtn.textContent = 'استلام +5 كوينز';
+            } else {
+              claimBtn.textContent = 'انتظر ' + left + ' ثوانٍ للحصول على المكافأة';
+            }
+          }, 1000);
+          claimBtn.addEventListener('click', async () => {
+            claimBtn.disabled = true;
+            try {
+              const res = await window.ekgApi('/api/account/ad-reward', { method: 'POST' });
+              window.ekgToast(res.message || '🎉 تم إضافة +5 كوينز!');
+            } catch (err) {
+              window.ekgToast(err.message || 'تعذر إضافة المكافأة');
+            } finally {
+              modal.remove();
+              btn.disabled = false;
+            }
+          });
         } catch (err) {
           window.ekgToast(err.message || 'تعذر تشغيل الإعلان حالياً');
-        } finally {
           btn.disabled = false;
         }
       });

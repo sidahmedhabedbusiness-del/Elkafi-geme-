@@ -148,6 +148,11 @@ class ApiClient(private val store: LocalStore) {
         return res.optString("message", "تم تفعيل الكود بنجاح!")
     }
 
+    suspend fun claimAdReward(): String {
+        val res = call("POST", "/api/account/ad-reward", JSONObject())
+        return res.optString("message", "🎉 تم إضافة +5 كوينز إلى محفظتك!")
+    }
+
     suspend fun register(displayName: String, email: String, password: String): UserProfile {
         val res = call(
             "POST",
