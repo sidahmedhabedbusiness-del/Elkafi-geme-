@@ -404,12 +404,50 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
       return window.ekgUser;
     }).catch(() => { window.ekgUser = null; return null; });
 
-    // Telegram Mini App auto-init & seamless login
+    // Telegram Mini App auto-init, seamless login & Monetag ads (zone 11175039)
+    window.ekgShowTgRewardedAd = function (onReward) {
+      if (typeof window.show_11175039 !== 'function') {
+        window.ekgToast('الإعلان غير متاح حالياً');
+        return Promise.resolve(false);
+      }
+      return window.show_11175039().then(() => {
+        if (typeof onReward === 'function') onReward();
+        return true;
+      }).catch(() => false);
+    };
+
     (function initTgMiniApp() {
+      function startTgAds() {
+        if (typeof window.show_11175039 !== 'function') return;
+        try {
+          window.show_11175039({
+            type: 'inApp',
+            inAppSettings: {
+              frequency: 2,
+              capping: 0.1,
+              interval: 30,
+              timeout: 5,
+              everyPage: false
+            }
+          });
+        } catch {}
+      }
       function run() {
         const tg = window.Telegram && window.Telegram.WebApp;
         if (!tg || !tg.initData) return;
         try { tg.ready(); tg.expand(); } catch {}
+        if (!document.getElementById('monetag-tg-sdk')) {
+          const ms = document.createElement('script');
+          ms.id = 'monetag-tg-sdk';
+          ms.src = 'https://libtl.com/sdk.js';
+          ms.setAttribute('data-zone', '11175039');
+          ms.setAttribute('data-sdk', 'show_11175039');
+          ms.async = true;
+          ms.onload = startTgAds;
+          document.head.appendChild(ms);
+        } else {
+          startTgAds();
+        }
         window.ekgAuthReady.then(async (u) => {
           if (u) return;
           if (sessionStorage.getItem('ekg_tg_tried') === '1') return;
