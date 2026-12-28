@@ -164,43 +164,63 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                 snackbarHost = { SnackbarHost(snackbar) },
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        tonalElevation = 0.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
-                        NavTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = currentTab == tab,
-                                onClick = {
-                                    currentTab = tab
-                                    pendingCount = app.store.getPendingScores().size
-                                },
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (tab == NavTab.ACCOUNT && (user?.unreadNotifications ?: 0) > 0) {
-                                                Badge()
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = if (darkTheme) 0.12f else 0.6f)
+                            ),
+                            shadowElevation = 10.dp
+                        ) {
+                            NavigationBar(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.height(66.dp)
+                            ) {
+                                NavTab.entries.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = currentTab == tab,
+                                        onClick = {
+                                            currentTab = tab
+                                            pendingCount = app.store.getPendingScores().size
+                                        },
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (tab == NavTab.ACCOUNT && (user?.unreadNotifications ?: 0) > 0) {
+                                                        Badge()
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(21.dp))
                                             }
-                                        }
-                                    ) {
-                                        Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(21.dp))
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        tab.label,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (currentTab == tab) FontWeight.Bold else FontWeight.Medium
+                                        },
+                                        label = {
+                                            Text(
+                                                tab.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                fontSize = 10.sp,
+                                                fontWeight = if (currentTab == tab) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Gold,
+                                            selectedTextColor = Gold,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            indicatorColor = Gold.copy(alpha = 0.18f)
+                                        )
                                     )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Gold,
-                                    selectedTextColor = Gold,
-                                    indicatorColor = Gold.copy(alpha = 0.16f)
-                                )
-                            )
+                                }
+                            }
                         }
                     }
                 }

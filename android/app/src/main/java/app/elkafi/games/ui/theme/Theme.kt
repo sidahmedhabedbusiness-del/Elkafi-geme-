@@ -22,13 +22,13 @@ private val DarkPalette = darkColorScheme(
     onPrimary = Color.White,
     secondary = VibrantOrange,
     onSecondary = Color.White,
-    background = Color(0xFF070709),
-    onBackground = Color(0xFFFAFAFA),
-    surface = Color(0xFF121216),
-    onSurface = Color(0xFFFAFAFA),
-    surfaceVariant = Color(0xFF1B1B22),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    outline = Color(0xFF2D2D38),
+    background = Color(0xFF10171F),
+    onBackground = Color(0xFFF5F7FA),
+    surface = Color(0xFF1C2632),
+    onSurface = Color(0xFFF5F7FA),
+    surfaceVariant = Color(0xFF24303F),
+    onSurfaceVariant = Color(0xFF9EB0C4),
+    outline = Color(0xFF2C3A4C),
     error = DangerRed
 )
 
@@ -37,13 +37,13 @@ private val LightPalette = lightColorScheme(
     onPrimary = Color.White,
     secondary = VibrantOrange,
     onSecondary = Color.White,
-    background = Color(0xFFF4F4F6),
-    onBackground = Color(0xFF09090B),
+    background = Color(0xFFF2F4F7),
+    onBackground = Color(0xFF10171F),
     surface = Color.White,
-    onSurface = Color(0xFF09090B),
-    surfaceVariant = Color(0xFFECECEF),
-    onSurfaceVariant = Color(0xFF52525B),
-    outline = Color(0xFFD4D4D8),
+    onSurface = Color(0xFF10171F),
+    surfaceVariant = Color(0xFFE6EAF0),
+    onSurfaceVariant = Color(0xFF5A6B7F),
+    outline = Color(0xFFD2DAE3),
     error = DangerRed
 )
 
