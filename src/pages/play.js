@@ -303,17 +303,36 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           $('adKindBadge').textContent = kind === 'rewarded' ? 'إعلان بمكافأة' : 'إعلان';
           $('adSubText').textContent = ''; $('adOvImg').style.display = 'none'; $('adCtaBtn').style.display = 'none'; $('adOvHtml').style.display = 'none';
           const DIRECT_LINK_URL = 'https://hai8g.com/4/12599444';
+          let iv = null;
+          const startCountdown = () => {
+            if (iv) return;
+            $('adTimerNum').textContent = String(secs);
+            iv = setInterval(() => {
+              secs--;
+              if (secs <= 0) {
+                clearInterval(iv);
+                $('adTimerNum').textContent = '✓';
+                $('adSkipBtn').disabled = false;
+              } else {
+                $('adTimerNum').textContent = String(secs);
+              }
+            }, 1000);
+          };
           const renderDirectLinkFallback = () => {
             $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
-            $('adSubText').textContent = 'اضغط على الزر أدناه لفتح الإعلان ثم عد لاستلام المكافأة';
+            $('adSubText').textContent = 'اضغط على «فتح الإعلان الآن» أولاً لتفعيل زر المكافأة';
             $('adOvHtml').style.display = 'block';
-            $('adOvHtml').innerHTML = '<a href="' + DIRECT_LINK_URL + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:800;width:100%;margin:6px 0;">▶ فتح الإعلان الآن</a>';
+            $('adOvHtml').innerHTML = '<a id="adDirectLinkBtn" href="' + DIRECT_LINK_URL + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:800;width:100%;margin:6px 0;">▶ فتح الإعلان الآن</a>';
             const c = $('adCtaBtn');
             c.textContent = 'فتح الإعلان في نافذة جديدة';
             c.href = DIRECT_LINK_URL;
             c.target = '_blank';
             c.rel = 'noopener noreferrer';
             c.style.display = 'inline-flex';
+            $('adTimerNum').textContent = 'افتح الإعلان';
+            const dlBtn = $('adDirectLinkBtn');
+            if (dlBtn) dlBtn.addEventListener('click', startCountdown, { once: true });
+            c.addEventListener('click', startCountdown, { once: true });
           };
           window.ekgApi('/api/ads/active?placement=' + (kind === 'rewarded' ? 'rewarded' : 'interstitial')).then((r) => {
             const ad = r && r.ad;
@@ -327,10 +346,10 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
               const href = window.ekgSafeHref(ad.cta_url);
               if (href !== '#') { const c = $('adCtaBtn'); c.textContent = ad.cta_text || 'زيارة'; c.href = href; c.style.display = 'inline-flex'; }
             }
+            startCountdown();
           }).catch(renderDirectLinkFallback);
-          $('adSkipBtn').disabled = true; $('adTimerNum').textContent = String(secs); ov.style.display = 'flex';
-          const iv = setInterval(() => { secs--; if (secs <= 0) { clearInterval(iv); $('adTimerNum').textContent = '✓'; $('adSkipBtn').disabled = false; } else $('adTimerNum').textContent = String(secs); }, 1000);
-          $('adSkipBtn').onclick = () => { clearInterval(iv); ov.style.display = 'none'; resolve({ shown: true, rewarded: kind === 'rewarded' }); };
+          $('adSkipBtn').disabled = true; $('adTimerNum').textContent = '...'; ov.style.display = 'flex';
+          $('adSkipBtn').onclick = () => { if (iv) clearInterval(iv); ov.style.display = 'none'; resolve({ shown: true, rewarded: kind === 'rewarded' }); };
         });
       }
 
