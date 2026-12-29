@@ -326,7 +326,6 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           if (module === 'score' && action === 'submit') {
             const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/score', { method: 'POST', body: { score: Number(payload.score), sessionId: payload.sessionId || sessionId } });
             if (d.best) { window.ekgToast('رقم قياسي جديد: ' + d.score); $('chScore').value = d.score; loadLeaderboard(); }
-            if (window.ekgOfferGameOverAd) window.ekgOfferGameOverAd(Number(payload.score || 0));
             return replySdk(srcWin, replyOrigin, msg.sdk, reqId, d);
           }
           if (module === 'score' && action === 'leaderboard') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard'));
