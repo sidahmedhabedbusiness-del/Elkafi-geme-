@@ -2741,12 +2741,16 @@ self.addEventListener('fetch', (e) => {
       const score = Number(b?.score);
       if (!Number.isFinite(score) || score < 0 || score > 1e12) return err('invalid_score', 'نتيجة غير صالحة', 400);
       const roundedScore = Math.floor(score);
-      const g = await env.DB.prepare('SELECT id, max_score_per_sec, status FROM games WHERE id = ?').bind(scM[1]).first();
+      let g = await env.DB.prepare('SELECT id, max_score_per_sec, status FROM games WHERE id = ?').bind(scM[1]).first();
+      const builtinGame = (!g || g.status !== 'live') ? getBuiltinGame(scM[1]) : null;
+      if (builtinGame) {
+        g = { id: builtinGame.id, max_score_per_sec: 100, status: 'live', is_builtin: true };
+      }
       if (!g || g.status !== 'live') return err('not_found', 'اللعبة غير متاحة', 404);
 
       const sessionId = String(b?.sessionId || '');
       let verified = 1;
-      if (sessionId) {
+      if (sessionId && !sessionId.startsWith('builtin-')) {
         const ps = await env.DB.prepare('SELECT id, started_at, user_id FROM play_sessions WHERE id = ? AND game_id = ?').bind(sessionId, g.id).first();
         if (!ps || (ps.user_id && ps.user_id !== u.id)) return err('invalid_session', 'جلسة لعب غير صالحة', 403);
         const elapsed = Math.max(2, nowSec() - Number(ps.started_at || nowSec()));
