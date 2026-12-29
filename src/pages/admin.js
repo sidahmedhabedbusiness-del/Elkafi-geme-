@@ -526,6 +526,10 @@ export function renderAdminPage() {
                   <div class="field"><label>Telegram Chat ID (الإدارة)</label><input class="input" id="setTgChat" dir="ltr" placeholder="-100..." /></div>
                 </div>
                 <div class="field"><label>Telegram Chat ID لقناة/مجموعة البطولات (اختياري)</label><input class="input" id="setTgTrnChat" dir="ltr" placeholder="@your_channel أو -100..." /></div>
+                <div class="grid-2" style="gap:10px;margin-top:8px;">
+                  <div class="field"><label>بوت تسجيل الدخول — اسم المستخدم (بدون @)</label><input class="input" id="setTgLoginUser" dir="ltr" placeholder="elkafi_admin_bot" /></div>
+                  <div class="field"><label>بوت تسجيل الدخول — Token</label><input class="input" id="setTgLoginToken" dir="ltr" type="password" autocomplete="off" placeholder="123456:ABC..." /></div>
+                </div>
                 <div class="field"><label>Google Client ID (لتسجيل الدخول بحساب Google)</label><input class="input" id="setGoogleClientId" dir="ltr" placeholder="1234567890-xxxx.apps.googleusercontent.com" /></div>
                 <div class="grid-2">
                   <div class="field"><label>Resend API Key (لإرسال روابط التفعيل والحذف بالإيميل)</label><input class="input" id="setResendKey" dir="ltr" type="password" autocomplete="off" placeholder="re_..." /></div>
@@ -1164,6 +1168,8 @@ export function renderAdminPage() {
         $('setTgToken').value = cfg.telegram_bot_token || '';
         $('setTgChat').value = cfg.telegram_chat_id || '';
         $('setTgTrnChat').value = cfg.telegram_tournaments_chat_id || '';
+        $('setTgLoginUser').value = cfg.telegram_login_bot_username || 'elkafi_admin_bot';
+        $('setTgLoginToken').value = cfg.telegram_login_bot_token || '';
         $('setGoogleClientId').value = cfg.google_client_id || '';
         $('setResendKey').value = cfg.resend_api_key || '';
         $('setFromEmail').value = cfg.from_email || '';
@@ -1333,6 +1339,8 @@ export function renderAdminPage() {
               telegram_bot_token: $('setTgToken').value.trim(),
               telegram_chat_id: $('setTgChat').value.trim(),
               telegram_tournaments_chat_id: $('setTgTrnChat').value.trim(),
+              telegram_login_bot_username: $('setTgLoginUser').value.trim().replace(/^@/, ''),
+              telegram_login_bot_token: $('setTgLoginToken').value.trim(),
               google_client_id: $('setGoogleClientId').value.trim(),
               resend_api_key: $('setResendKey').value.trim(),
               from_email: $('setFromEmail').value.trim(),

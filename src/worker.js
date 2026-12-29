@@ -1314,7 +1314,7 @@ self.addEventListener('fetch', (e) => {
       const authDate = Number(b?.auth_date || 0);
       if (!tgId || !hash || !authDate) return err('invalid_telegram', 'بيانات تيليجرام غير مكتملة', 400);
       if (Math.abs(nowSec() - authDate) > 86400) return err('expired_telegram', 'انتهت صلاحية تسجيل تيليجرام، أعد المحاولة', 401);
-      const tgToken = String(await getSetting(env, 'telegram_bot_token', '') || env.TELEGRAM_BOT_TOKEN || '').trim();
+      const tgToken = String(await getSetting(env, 'telegram_login_bot_token', '') || await getSetting(env, 'telegram_bot_token', '') || env.TELEGRAM_BOT_TOKEN || '').trim();
       if (!tgToken) return err('telegram_not_configured', 'بوت تيليجرام غير مهيأ في لوحة الإدارة بعد', 503);
 
       const entries = Object.entries(b)
@@ -3738,7 +3738,7 @@ self.addEventListener('fetch', (e) => {
           'rev_share_percent', 'ecpm_midgame_usd', 'ecpm_rewarded_usd', 'min_payout_usd',
           'featured_game_id', 'announcement_text', 'feature_flags', 'adsense_client_id', 'google_client_id',
           'ad_daily_cap_per_session', 'allow_public_registration',
-          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'embeds_enabled',
+          'discord_webhook_url', 'telegram_bot_token', 'telegram_chat_id', 'telegram_tournaments_chat_id', 'telegram_login_bot_token', 'telegram_login_bot_username', 'embeds_enabled',
           'resend_api_key', 'from_email', 'adgem_app_id', 'adgem_postback_secret',
           'mru_per_usd', 'referral_bonus_coins', 'referral_invitee_coins', 'tip_platform_fee_pct',
           'pay_bankily_number', 'pay_sedad_number', 'pay_masrvi_number', 'monthly_reward_budget_mru'
@@ -3746,7 +3746,7 @@ self.addEventListener('fetch', (e) => {
         for (const k of allowedKeys) {
           if (!b || !(k in b)) continue;
           let val = String(b[k] ?? '').trim();
-          if ((k === 'telegram_bot_token' || k === 'resend_api_key' || k === 'adgem_postback_secret') && val === '***REDACTED***') continue;
+          if ((k === 'telegram_bot_token' || k === 'telegram_login_bot_token' || k === 'resend_api_key' || k === 'adgem_postback_secret') && val === '***REDACTED***') continue;
           if (k === 'telegram_chat_id' || k === 'telegram_tournaments_chat_id') {
             const m = val.match(/^https?:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)\/?$/i);
             if (m) val = '@' + m[1];
@@ -3985,7 +3985,7 @@ self.addEventListener('fetch', (e) => {
           developer_requests: devReqs.results || [],
           payout_requests: payouts.results || [],
           platform_settings: (settings.results || []).map((s) => (
-            ['telegram_bot_token', 'telegram_webhook_secret', 'discord_webhook_url'].includes(s.key)
+            ['telegram_bot_token', 'telegram_login_bot_token', 'telegram_webhook_secret', 'discord_webhook_url'].includes(s.key)
               ? { ...s, value: s.value ? '***REDACTED***' : '' }
               : s
           )),
