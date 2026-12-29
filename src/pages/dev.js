@@ -109,6 +109,46 @@ export function renderDevPage() {
 
       <!-- TAB: EARNINGS -->
       <section class="tab-panel" id="tab-earn">
+        <div class="card" style="margin-bottom:14px;background:linear-gradient(135deg,rgba(34,197,94,0.08),rgba(56,189,248,0.06));border-color:rgba(34,197,94,0.28);">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <div>
+              <h2 style="font-size:16px;font-weight:900;margin:0;">💰 نموذج الربح في الكافي للألعاب</h2>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">نظام شفاف لتقاسم الأرباح بين المطور والمنصة</div>
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <span style="padding:4px 10px;border-radius:999px;background:rgba(34,197,94,0.18);color:#4ade80;font-weight:800;font-size:12px;">70% للمطور</span>
+              <span style="padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.08);color:var(--muted);font-weight:700;font-size:12px;">30% للمنصة</span>
+              <span style="padding:4px 10px;border-radius:999px;background:rgba(251,191,36,0.16);color:#fbbf24;font-weight:800;font-size:12px;">السحب من $10</span>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;margin-bottom:12px;">
+            <div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;line-height:1.7;">
+              <strong style="display:block;margin-bottom:4px;">مصادر الربح:</strong>
+              <div>• <b>إعلانات المكافأة:</b> عند طلب فرصة إضافية داخل اللعبة (الأعلى عائداً).</div>
+              <div>• <b>إعلانات البينية و Vignette:</b> بين الجولات وعلى الصفحات.</div>
+              <div>• <b>إعلانات البنر:</b> أسفل صفحة اللعب في وضع سطح المكتب.</div>
+              <div>• <b>دعم اللاعبين (Tips):</b> كوينز مباشرة من اللاعبين إلى لعبتك.</div>
+            </div>
+            <div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
+              <strong style="display:block;margin-bottom:6px;">حاسبة أرباح شهرية تقديرية:</strong>
+              <label style="display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;">عدد جلسات اللعب شهرياً</label>
+              <input class="input" id="calcSessions" type="number" min="100" step="500" value="10000" style="margin-bottom:8px;" oninput="window.__ekgCalcRev&&window.__ekgCalcRev()" />
+              <div id="calcRevOut" style="font-weight:800;color:#4ade80;font-size:13.5px;">حصتك التقديرية (70%): $10.50 – $31.50 / شهر</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">السحب متاح عبر: بنكيلي، سداد، مصرفي، USDT، PayPal، Wise.</div>
+            </div>
+          </div>
+          <script>
+            window.__ekgCalcRev = function () {
+              var s = Math.max(0, Number(document.getElementById('calcSessions')?.value || 0));
+              var imps = s * 3;
+              var low = (imps / 1000) * 0.5 * 0.7;
+              var high = (imps / 1000) * 1.5 * 0.7;
+              var out = document.getElementById('calcRevOut');
+              if (out) out.textContent = 'حصتك التقديرية (70%): $' + low.toFixed(2) + ' – $' + high.toFixed(2) + ' / شهر';
+            };
+          </script>
+        </div>
+
         <div class="grid-2">
           <div class="card">
             <div class="row" style="justify-content:space-between;margin-bottom:10px;">
