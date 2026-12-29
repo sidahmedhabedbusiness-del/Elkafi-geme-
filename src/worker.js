@@ -642,10 +642,15 @@ async function handlePlayOrigin(url, env) {
   let obj = await env.GAMES_BUCKET.get(`${prefix}${resolvedPath}`);
   if (!obj && resolvedPath === 'index.html') {
     const listed = await env.GAMES_BUCKET.list({ prefix, limit: 100 });
-    const htmlObj = (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('/index.html'))
+    let htmlObj = (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('/index.html'))
       || (listed.objects || []).find((o) => o.key.toLowerCase().endsWith('.html'));
+    if (!htmlObj) {
+      const anyVer = await env.GAMES_BUCKET.list({ prefix: `games/${gameId}/`, limit: 100 });
+      htmlObj = (anyVer.objects || []).find((o) => o.key.toLowerCase().endsWith('/index.html'))
+        || (anyVer.objects || []).find((o) => o.key.toLowerCase().endsWith('.html'));
+    }
     if (htmlObj) {
-      resolvedPath = htmlObj.key.slice(prefix.length);
+      resolvedPath = htmlObj.key.slice(htmlObj.key.lastIndexOf('/') + 1);
       obj = await env.GAMES_BUCKET.get(htmlObj.key);
     }
   }
