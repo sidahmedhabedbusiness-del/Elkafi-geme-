@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>نوفا الكتل — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #09090f; color: #f4f4f5;
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: fixed; top: 14px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 10;
+  }
+  .pill {
+    background: rgba(15, 15, 24, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    padding: 6px 14px; border-radius: 999px;
+    font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px;
+  }
+  .pill span { color: #38bdf8; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(9, 9, 15, 0.8); backdrop-filter: blur(8px);
+    padding: 24px; text-align: center; gap: 14px;
+  }
+  .overlay.hidden { display: none; }
+  .title { font-size: 32px; font-weight: 900; background: linear-gradient(135deg, #38bdf8, #a855f7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .sub { font-size: 14px; color: #a1a1aa; max-width: 300px; line-height: 1.6; }
+  .btn {
+    border: none; cursor: pointer; font-family: inherit;
+    padding: 12px 28px; border-radius: 14px; font-size: 16px; font-weight: 800;
+    background: linear-gradient(135deg, #38bdf8, #7c3aed); color: #fff;
+    box-shadow: 0 8px 24px rgba(124, 58, 237, 0.35);
+    transition: transform 0.12s ease;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn.sec {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: none; font-size: 14px;
+  }
+  .stats { display: flex; gap: 12px; }
+  .stat {
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px; padding: 8px 16px; min-width: 96px;
+  }
+  .stat small { display: block; color: #a1a1aa; font-size: 11px; }
+  .stat b { font-size: 20px; color: #fafafa; }
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="pill">💎 <span id="score">0</span></div>
+  <div class="pill">🏆 <span id="best">0</span></div>
+  <div class="pill">❤️ <span id="lives">3</span></div>
+</div>
+<canvas id="game"></canvas>
+
+<div class="overlay" id="startOverlay">
+  <div class="title">نوفا الكتل</div>
+  <div class="sub">حطّم جميع الكتل المضيئة باستخدام المضرب والكرة. حرّك باللمس أو الأسهم!</div>
+  <button class="btn" id="startBtn">ابدأ اللعب</button>
+</div>
+
+<div class="overlay hidden" id="overOverlay">
+  <div class="title" id="overTitle">انتهت الجولة!</div>
+  <div class="stats">
+    <div class="stat"><small>النقاط</small><b id="finalScore">0</b></div>
+    <div class="stat"><small>الأفضل</small><b id="finalBest">0</b></div>
+  </div>
+  <button class="btn" id="reviveBtn">كرة إضافية (إعلان)</button>
+  <button class="btn sec" id="restartBtn">إعادة اللعب</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const sdk = window.ElKafiPlaySDK || null;
+  if (sdk) sdk.game.loadingStart();
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const livesEl = document.getElementById('lives');
+  const overTitle = document.getElementById('overTitle');
+  const finalScoreEl = document.getElementById('finalScore');
+  const finalBestEl = document.getElementById('finalBest');
+  const startOverlay = document.getElementById('startOverlay');
+  const overOverlay = document.getElementById('overOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const reviveBtn = document.getElementById('reviveBtn');
+  const restartBtn = document.getElementById('restartBtn');
+
+  let W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let state = 'start';
+  let muted = false, score = 0, best = 0, lives = 3, level = 1;
+  let audioCtx = null;
+  const keys = { left: false, right: false };
+
+  const paddle = { w: 108, h: 14, x: 0, y: 0, targetX: null };
+  const ball = { x: 0, y: 0, r: 8, vx: 220, vy: -280 };
+  let bricks = [];
+  const colors = ['#f43f5e', '#f97316', '#eab308', '#22c55e', '#38bdf8', '#a855f7'];
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paddle.y = H - 64;
+    if (paddle.x === 0) paddle.x = W / 2 - paddle.w / 2;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function buildBricks() {
+    bricks = [];
+    const cols = Math.max(5, Math.min(9, Math.floor((W - 28) / 64)));
+    const rows = Math.min(6, 3 + level);
+    const gap = 8;
+    const bw = (W - 28 - gap * (cols - 1)) / cols;
+    const bh = 22;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        bricks.push({
+          x: 14 + c * (bw + gap),
+          y: 76 + r * (bh + gap),
+          w: bw, h: bh, alive: true,
+          color: colors[r % colors.length]
+        });
+      }
+    }
+  }
+
+  function resetBall() {
+    ball.x = W / 2;
+    ball.y = H - 90;
+    const speed = 260 + level * 20;
+    ball.vx = (Math.random() < 0.5 ? -1 : 1) * speed * 0.7;
+    ball.vy = -speed;
+  }
+
+  function startGame(keepProgress = false) {
+    if (!keepProgress) {
+      score = 0; lives = 3; level = 1;
+      scoreEl.textContent = '0';
+      livesEl.textContent = '3';
+      buildBricks();
+    } else {
+      lives = 1;
+      livesEl.textContent = '1';
+    }
+    paddle.x = W / 2 - paddle.w / 2;
+    resetBall();
+    state = 'playing';
+    startOverlay.classList.add('hidden');
+    overOverlay.classList.add('hidden');
+    if (sdk) sdk.game.gameplayStart();
+  }
+
+  function beep(freq, dur = 0.08) {
+    if (muted) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch (_) {}
+  }
+
+  function endGame(won = false) {
+    state = 'over';
+    if (sdk) sdk.game.gameplayStop();
+    if (score > best) {
+      best = score;
+      bestEl.textContent = String(best);
+      if (sdk) {
+        sdk.cloud.set({ best }, 'best');
+        sdk.game.happyTime(0.9);
+      } else {
+        try { localStorage.setItem('brick_nova_best', String(best)); } catch (_) {}
+      }
+    }
+    if (sdk) {
+      sdk.score.submit(score).catch(() => {});
+      if (won) sdk.achievements.unlock('brick_nova_clear').catch(() => {});
+    }
+    overTitle.textContent = won ? 'أحسنت! انتصرت 🎉' : 'انتهت الجولة!';
+    finalScoreEl.textContent = String(score);
+    finalBestEl.textContent = String(best);
+    reviveBtn.style.display = won ? 'none' : 'inline-block';
+    overOverlay.classList.remove('hidden');
+  }
+
+  async function initSDK() {
+    if (sdk) {
+      await sdk.init();
+      muted = sdk.game.isMuted();
+      sdk.game.onMuteChange((m) => { muted = m; });
+      sdk.game.onPause(() => { if (state === 'playing') state = 'paused'; });
+      sdk.game.onResume(() => { if (state === 'paused') state = 'playing'; });
+      const saved = await sdk.cloud.get('best');
+      if (saved && typeof saved.best === 'number') {
+        best = saved.best;
+        bestEl.textContent = String(best);
+      }
+      sdk.game.loadingFinished();
+    } else {
+      try { best = Number(localStorage.getItem('brick_nova_best') || 0); } catch (_) {}
+      bestEl.textContent = String(best);
+    }
+  }
+  initSDK();
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+  });
+  canvas.addEventListener('pointerdown', (e) => { paddle.targetX = e.clientX; });
+  canvas.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') paddle.targetX = e.clientX; });
+  canvas.addEventListener('pointerup', () => { paddle.targetX = null; });
+
+  startBtn.addEventListener('click', () => startGame(false));
+  restartBtn.addEventListener('click', () => startGame(false));
+  reviveBtn.addEventListener('click', () => {
+    if (sdk) {
+      sdk.ad.rewardedBreak({ onFinish: () => startGame(true) });
+    } else {
+      startGame(true);
+    }
+  });
+
+  let lastTs = 0;
+  function step(dt) {
+    if (state !== 'playing') return;
+    if (keys.left) paddle.x -= 480 * dt;
+    if (keys.right) paddle.x += 480 * dt;
+    if (paddle.targetX !== null) paddle.x += ((paddle.targetX - paddle.w / 2) - paddle.x) * Math.min(1, dt * 16);
+    paddle.x = Math.max(8, Math.min(W - paddle.w - 8, paddle.x));
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); beep(280); }
+    if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); beep(280); }
+    if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); beep(320); }
+
+    // Paddle bounce
+    if (ball.vy > 0 && ball.y + ball.r >= paddle.y && ball.y - ball.r <= paddle.y + paddle.h &&
+        ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+      const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+      const speed = Math.hypot(ball.vx, ball.vy);
+      ball.vx = hit * speed * 0.78;
+      ball.vy = -Math.sqrt(Math.max(10000, speed * speed - ball.vx * ball.vx));
+      ball.y = paddle.y - ball.r;
+      beep(420);
+      if (sdk) sdk.ui.vibrate(12);
+    }
+
+    // Bricks
+    let aliveCount = 0;
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      aliveCount++;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+          ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+        b.alive = false;
+        aliveCount--;
+        ball.vy = -ball.vy;
+        score += 10;
+        scoreEl.textContent = String(score);
+        beep(520 + (score % 200));
+        if (sdk) sdk.ui.vibrate(10);
+      }
+    }
+    if (aliveCount === 0) {
+      if (level < 3) {
+        level++;
+        buildBricks();
+        resetBall();
+        if (sdk) sdk.game.happyTime(0.6);
+      } else {
+        endGame(true);
+      }
+    }
+
+    if (ball.y > H + 20) {
+      lives--;
+      livesEl.textContent = String(lives);
+      if (lives <= 0) endGame(false);
+      else resetBall();
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#09090f';
+    ctx.fillRect(0, 0, W, H);
+
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#f4f4f5';
+    ctx.beginPath();
+    ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    step(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
