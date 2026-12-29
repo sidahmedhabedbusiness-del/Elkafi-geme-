@@ -106,7 +106,7 @@ export function renderHomePage() {
         const parts = [CAT_AR[g.category] || 'أركيد'];
         if (g.avg_rating) parts.push('★ ' + Number(g.avg_rating).toFixed(1));
         else if (g.plays_count) parts.push(g.plays_count + ' لعب');
-        const href = g.is_builtin ? ('/builtin/' + encodeURIComponent(g.slug || g.id)) : ('/play?game=' + encodeURIComponent(g.id));
+        const href = '/play?game=' + encodeURIComponent(g.id);
         return '<a class="g-card" href="' + href + '">' +
           '<div class="g-thumb-wrap">' +
           (g.thumbnail_url ? '<img class="g-thumb" loading="lazy" decoding="async" src="' + window.ekgEsc(g.thumbnail_url) + '" alt="' + window.ekgEsc(g.title_ar) + '" />' : '<div class="g-ph">🎮</div>') +

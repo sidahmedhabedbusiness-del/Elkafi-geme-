@@ -11,7 +11,7 @@ import { renderProfilePage } from './pages/profile.js';
 import { renderSponsorPage } from './pages/sponsor.js';
 import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
-import { BUILTIN_GAMES, getBuiltinGameHtml } from './builtin-games.js';
+import { BUILTIN_GAMES, getBuiltinGame, getBuiltinGameHtml, getBuiltinCoverSvg } from './builtin-games.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -2670,7 +2670,21 @@ self.addEventListener('fetch', (e) => {
          (SELECT COUNT(*) FROM game_ratings r WHERE r.game_id = g.id) AS ratings_count
          FROM games g LEFT JOIN users u ON u.id = g.developer_id WHERE g.id = ? OR g.slug = ? LIMIT 1`
       ).bind(sm[1], sm[1]).first();
-      if (!g || g.status !== 'live') return err('not_found', 'اللعبة غير متاحة حالياً', 404);
+      if (!g || g.status !== 'live') {
+        const bg = getBuiltinGame(sm[1]);
+        if (bg) {
+          const bsid = `builtin-${uid()}`;
+          return json({
+            sessionId: bsid,
+            gameId: bg.id,
+            titleAr: bg.title_ar,
+            game: bg,
+            unlocked: [],
+            iframeUrl: `${portalOrigin}/builtin/${encodeURIComponent(bg.slug)}?portal=${encodeURIComponent(portalOrigin)}&sid=${bsid}&gid=${encodeURIComponent(bg.id)}`
+          });
+        }
+        return err('not_found', 'اللعبة غير متاحة حالياً', 404);
+      }
       const u = await getSessionUser(req, env);
       const sid = uid();
       const ts = nowSec();
@@ -4597,6 +4611,12 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
     if (path === '/chat') return html(renderChatPage());
     if (path === '/account' || path === '/login') return html(renderAccountPage());
     if (path === '/dev') return html(renderDevPage());
+
+    if (path.startsWith('/cover/') && path.endsWith('.svg') && method === 'GET') {
+      const id = decodeURIComponent(path.slice('/cover/'.length, -4));
+      const svg = getBuiltinCoverSvg(id);
+      if (svg) return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    }
 
     if (path.startsWith('/builtin/') && method === 'GET') {
       const id = decodeURIComponent(path.slice('/builtin/'.length).replace(/\/+$/, ''));
