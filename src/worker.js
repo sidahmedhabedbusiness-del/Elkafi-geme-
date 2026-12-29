@@ -2460,7 +2460,11 @@ self.addEventListener('fetch', (e) => {
          FROM games g LEFT JOIN users u ON u.id = g.developer_id
          WHERE (g.id = ? OR g.slug = ?) AND g.status = 'live' LIMIT 1`
       ).bind(idOrSlug, idOrSlug).first();
-      if (!g) return err('not_found', 'اللعبة غير موجودة أو غير منشورة', 404);
+      if (!g) {
+        const bg = getBuiltinGame(idOrSlug);
+        if (bg) return json({ game: { ...bg, is_fav: 0 } });
+        return err('not_found', 'اللعبة غير موجودة أو غير منشورة', 404);
+      }
       const fav = u ? await env.DB.prepare('SELECT 1 FROM game_favorites WHERE user_id = ? AND game_id = ?').bind(u.id, g.id).first() : null;
       return json({ game: { ...g, is_fav: fav ? 1 : 0 } });
     }
