@@ -127,6 +127,34 @@ fun ArenaScreen(
                 }
 
                 1 -> {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Gold.copy(alpha = 0.12f))
+                                .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .padding(14.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("♟️ تحدي الشطرنج 1v1 أونلاين", fontWeight = FontWeight.Black, fontSize = 15.5.sp)
+                                PillBadge("5 كوينز", accent = true)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "تحدَّ صديقك مباشرةً بكود غرفة • الفائز يربح 10 كوينز • الخاسر يمكنه مشاهدة إعلان لاسترداد الكوينز.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = { onOpenGameId("chess-online") },
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("ابدأ تحدي 1v1 الآن", fontWeight = FontWeight.Black) }
+                        }
+                    }
                     if (challenges.isEmpty()) {
                         item { EmptyState("🎯", "لا توجد تحديات أسبوعية حالياً") }
                     } else {
