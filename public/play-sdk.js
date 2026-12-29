@@ -139,7 +139,7 @@
     if (msg.type === 'elkafi:mute') { setMute(msg.muted); return; }
     if (msg.type === 'elkafi:key') { dispatchKey(msg.event || 'keydown', msg.key, msg.code); return; }
 
-    if (msg.sdk !== SDK_VERSION && msg.sdk !== LEGACY_V2 && msg.sdk !== LEGACY_V1) return;
+    if (msg.sdk !== SDK_VERSION && msg.sdk !== LEGACY_V3 && msg.sdk !== LEGACY_V2 && msg.sdk !== LEGACY_V1) return;
 
     if (msg.type === 'event') {
       if (msg.name === 'muteAudio') setMute(msg.payload && msg.payload.muted);
@@ -216,6 +216,7 @@
     version: SDK_VERSION,
     isV2: true,
     isV3: true,
+    isV31: true,
 
     async init(opts) {
       opts = opts || {};
@@ -322,7 +323,22 @@
     },
 
     score: {
-      submit: function (score) { return send('score', 'submit', { score: Number(score), sessionId: SESSION_ID }); },
+      submit: function (score) {
+        var n = Math.max(0, Number(score) || 0);
+        try {
+          var prev = Number(localStorage.getItem(localPrefix + 'best_score') || 0);
+          if (n > prev) localStorage.setItem(localPrefix + 'best_score', String(n));
+        } catch (_) {}
+        return send('score', 'submit', { score: n, sessionId: SESSION_ID }).catch(function (err) {
+          if (err && (err.code === 'auth_required' || /401|دخول/.test(String(err.message || '')))) {
+            PlaySDK.ui.toast('سجّل الدخول لحفظ نتيجتك في لوحة الصدارة!');
+          }
+          return { ok: true, localOnly: true, score: n };
+        });
+      },
+      getLocalBest: function () {
+        try { return Number(localStorage.getItem(localPrefix + 'best_score') || 0); } catch (_) { return 0; }
+      },
       getLeaderboard: function () { return send('score', 'leaderboard', {}); },
       openChallenge: function (score) { return send('challenge', 'open', { score: Number(score || 0) }); }
     },
