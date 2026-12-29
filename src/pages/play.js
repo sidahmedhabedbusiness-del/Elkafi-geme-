@@ -302,14 +302,22 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           let secs = kind === 'rewarded' ? 5 : 3;
           $('adKindBadge').textContent = kind === 'rewarded' ? 'إعلان بمكافأة' : 'إعلان';
           $('adSubText').textContent = ''; $('adOvImg').style.display = 'none'; $('adCtaBtn').style.display = 'none'; $('adOvHtml').style.display = 'none';
+          const DIRECT_LINK_URL = 'https://hai8g.com/4/12599444';
+          const renderDirectLinkFallback = () => {
+            $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
+            $('adSubText').textContent = 'اضغط على الزر أدناه لفتح الإعلان ثم عد لاستلام المكافأة';
+            $('adOvHtml').style.display = 'block';
+            $('adOvHtml').innerHTML = '<a href="' + DIRECT_LINK_URL + '" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:800;width:100%;margin:6px 0;">▶ فتح الإعلان الآن</a>';
+            const c = $('adCtaBtn');
+            c.textContent = 'فتح الإعلان في نافذة جديدة';
+            c.href = DIRECT_LINK_URL;
+            c.target = '_blank';
+            c.rel = 'noopener noreferrer';
+            c.style.display = 'inline-flex';
+          };
           window.ekgApi('/api/ads/active?placement=' + (kind === 'rewarded' ? 'rewarded' : 'interstitial')).then((r) => {
             const ad = r && r.ad;
-            if (!ad) {
-              $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
-              $('adOvHtml').style.display = 'block';
-              $('adOvHtml').innerHTML = '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;overflow:hidden;display:block;margin:auto;"></iframe>';
-              return;
-            }
+            if (!ad) { renderDirectLinkFallback(); return; }
             fetch('/api/ads/' + encodeURIComponent(ad.id) + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
             $('adTitleText').textContent = ad.title || 'إعلان';
             if (ad.description) $('adSubText').textContent = ad.description;
@@ -319,11 +327,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
               const href = window.ekgSafeHref(ad.cta_url);
               if (href !== '#') { const c = $('adCtaBtn'); c.textContent = ad.cta_text || 'زيارة'; c.href = href; c.style.display = 'inline-flex'; }
             }
-          }).catch(() => {
-            $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
-            $('adOvHtml').style.display = 'block';
-            $('adOvHtml').innerHTML = '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;overflow:hidden;display:block;margin:auto;"></iframe>';
-          });
+          }).catch(renderDirectLinkFallback);
           $('adSkipBtn').disabled = true; $('adTimerNum').textContent = String(secs); ov.style.display = 'flex';
           const iv = setInterval(() => { secs--; if (secs <= 0) { clearInterval(iv); $('adTimerNum').textContent = '✓'; $('adSkipBtn').disabled = false; } else $('adTimerNum').textContent = String(secs); }, 1000);
           $('adSkipBtn').onclick = () => { clearInterval(iv); ov.style.display = 'none'; resolve({ shown: true, rewarded: kind === 'rewarded' }); };
