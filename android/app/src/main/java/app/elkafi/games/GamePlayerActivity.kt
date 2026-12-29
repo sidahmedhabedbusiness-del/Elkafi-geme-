@@ -85,8 +85,17 @@ class GamePlayerActivity : ComponentActivity() {
         } else null
 
         webView.webViewClient = object : WebViewClient() {
+            private var triedFallback = false
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 return assetLoader?.shouldInterceptRequest(request.url) ?: super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request.isForMainFrame && errorResponse.statusCode == 404 && !triedFallback && !onlineFallbackUrl.isNullOrBlank()) {
+                    triedFallback = true
+                    view.loadUrl(onlineFallbackUrl)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
