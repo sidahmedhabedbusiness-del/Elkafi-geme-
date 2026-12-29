@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>اضرب الخلد — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none}
+  html,body{width:100%;height:100%;background:#0b100d;color:#fff;font-family:'Cairo',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}
+  .title{font-size:28px;font-weight:900;color:#4ade80}
+  .hud{display:flex;gap:12px}
+  .pill{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-weight:800;font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:min(320px,90vw)}
+  .hole{aspect-ratio:1;background:#1f2937;border:2px solid #374151;border-radius:50%;font-size:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .08s}
+  .hole:active{transform:scale(.9)}
+  .btn{border:none;cursor:pointer;font-family:inherit;padding:12px 26px;border-radius:12px;font-size:16px;font-weight:800;background:#22c55e;color:#052e16}
+</style>
+</head>
+<body>
+<div class="title">اضرب الخلد</div>
+<div class="hud"><div class="pill">النقاط: <span id="score">0</span></div><div class="pill">الوقت: <span id="time">30</span>ث</div></div>
+<div class="grid" id="grid"></div>
+<button class="btn" id="startBtn" onclick="start()">ابدأ الجولة</button>
+<script>
+const sdk = window.ElKafiPlaySDK || null;
+let score = 0, time = 30, active = -1, loopT, secT, running = false;
+if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
+const grid = document.getElementById('grid');
+for(let i=0;i<9;i++){
+  const d=document.createElement('button'); d.className='hole'; d.onclick=()=>hit(i); grid.appendChild(d);
+}
+function paint(){ [...grid.children].forEach((el,i)=>el.textContent=(i===active?'🐹':'')); }
+function start(){
+  score=0; time=30; running=true;
+  document.getElementById('score').textContent=0;
+  document.getElementById('time').textContent=30;
+  document.getElementById('startBtn').style.display='none';
+  if(sdk) sdk.game.gameplayStart();
+  clearInterval(loopT); clearInterval(secT);
+  loopT=setInterval(()=>{ active=Math.floor(Math.random()*9); paint(); }, 650);
+  secT=setInterval(()=>{
+    time--; document.getElementById('time').textContent=time;
+    if(time<=0){
+      running=false; active=-1; paint(); clearInterval(loopT); clearInterval(secT);
+      document.getElementById('startBtn').style.display='inline-block';
+      document.getElementById('startBtn').textContent='العب مجدداً';
+      if(sdk){ sdk.game.gameplayStop(); sdk.score.submit(score).catch(()=>{}); sdk.game.happyTime(0.6); }
+    }
+  },1000);
+}
+function hit(i){
+  if(!running||i!==active) return;
+  score+=10; active=-1; paint();
+  document.getElementById('score').textContent=score;
+  if(sdk) sdk.ui.vibrate(15);
+}
+</script>
+</body>
+</html>

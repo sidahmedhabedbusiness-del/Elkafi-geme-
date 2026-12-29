@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>بونغ السايبر — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none;touch-action:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#07070c;color:#fff;font-family:'Cairo',system-ui,sans-serif}
+  canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;top:14px;left:0;right:0;display:flex;justify-content:center;gap:28px;font-size:28px;font-weight:900;pointer-events:none;z-index:10}
+  .overlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(7,7,12,.8);gap:14px}
+  .overlay.hidden{display:none}
+  .btn{border:none;cursor:pointer;font-family:inherit;padding:12px 28px;border-radius:14px;font-size:16px;font-weight:800;background:linear-gradient(135deg,#06b6d4,#8b5cf6);color:#fff}
+</style>
+</head>
+<body>
+<div class="hud"><span style="color:#38bdf8" id="ps">0</span>:<span style="color:#fb7185" id="as">0</span></div>
+<canvas id="c"></canvas>
+<div class="overlay" id="ov">
+  <div style="font-size:32px;font-weight:900;color:#38bdf8">بونغ السايبر</div>
+  <button class="btn" id="startBtn">ابدأ المباراة</button>
+</div>
+<script>
+const sdk = window.ElKafiPlaySDK || null;
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let W, H, ps=0, as=0, running=false, lastTs=0;
+const p={x:0,w:100,h:14}, ai={x:0,w:100,h:14}, b={x:0,y:0,r:9,vx:220,vy:280};
+function resize(){ W=c.width=window.innerWidth; H=c.height=window.innerHeight; p.x=W/2-p.w/2; ai.x=W/2-ai.w/2; }
+window.addEventListener('resize', resize); resize();
+if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
+function resetBall(dir=1){ b.x=W/2; b.y=H/2; b.vx=(Math.random()<0.5?-1:1)*230; b.vy=290*dir; }
+function start(){ ps=0; as=0; document.getElementById('ps').textContent=0; document.getElementById('as').textContent=0; resetBall(); running=true; document.getElementById('ov').classList.add('hidden'); if(sdk) sdk.game.gameplayStart(); }
+c.addEventListener('pointermove', e=>{ p.x=Math.max(0,Math.min(W-p.w,e.clientX-p.w/2)); });
+c.addEventListener('pointerdown', e=>{ p.x=Math.max(0,Math.min(W-p.w,e.clientX-p.w/2)); });
+document.getElementById('startBtn').onclick=start;
+function loop(ts){
+  const dt=Math.min(0.05,(ts-(lastTs||ts))/1000); lastTs=ts;
+  ctx.fillStyle='#07070c'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(255,255,255,.1)'; ctx.setLineDash([8,8]); ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2); ctx.stroke(); ctx.setLineDash([]);
+  if(running){
+    b.x+=b.vx*dt; b.y+=b.vy*dt;
+    if(b.x<b.r||b.x>W-b.r) b.vx=-b.vx;
+    ai.x += ((b.x-ai.w/2)-ai.x)*Math.min(1,dt*4.5);
+    if(b.vy>0 && b.y+b.r>=H-54 && b.y-b.r<=H-40 && b.x>=p.x && b.x<=p.x+p.w){ b.vy=-Math.abs(b.vy)*1.04; if(sdk)sdk.ui.vibrate(10); }
+    if(b.vy<0 && b.y-b.r<=54 && b.y+b.r>=40 && b.x>=ai.x && b.x<=ai.x+ai.w){ b.vy=Math.abs(b.vy)*1.04; }
+    if(b.y<0){ ps++; document.getElementById('ps').textContent=ps; if(sdk)sdk.score.submit(ps*10).catch(()=>{}); resetBall(1); }
+    if(b.y>H){ as++; document.getElementById('as').textContent=as; resetBall(-1); }
+  }
+  ctx.fillStyle='#38bdf8'; ctx.beginPath(); ctx.roundRect(p.x,H-54,p.w,p.h,7); ctx.fill();
+  ctx.fillStyle='#fb7185'; ctx.beginPath(); ctx.roundRect(ai.x,40,ai.w,ai.h,7); ctx.fill();
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

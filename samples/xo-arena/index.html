@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>إكس أو الذكية — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none}
+  html,body{width:100%;height:100%;background:#09090f;color:#fff;font-family:'Cairo',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:16px}
+  .title{font-size:28px;font-weight:900;background:linear-gradient(135deg,#38bdf8,#e11d48);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .hud{display:flex;gap:14px}
+  .pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-weight:800;font-size:14px}
+  .board{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:min(320px,90vw)}
+  .cell{aspect-ratio:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:16px;font-size:48px;font-weight:900;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .cell.x{color:#38bdf8} .cell.o{color:#fb7185}
+  .msg{min-height:26px;font-weight:700;color:#fbbf24}
+  .btn{border:none;cursor:pointer;font-family:inherit;padding:10px 24px;border-radius:12px;font-size:15px;font-weight:800;background:linear-gradient(135deg,#38bdf8,#7c3aed);color:#fff}
+</style>
+</head>
+<body>
+<div class="title">إكس أو الذكية</div>
+<div class="hud"><div class="pill">أنت (X): <span id="wx">0</span></div><div class="pill">الذكاء (O): <span id="wo">0</span></div></div>
+<div class="board" id="board"></div>
+<div class="msg" id="msg">دورك!</div>
+<button class="btn" onclick="reset()">جولة جديدة</button>
+<script>
+const sdk = window.ElKafiPlaySDK || null;
+const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let b = Array(9).fill(''), done = false, wx = 0, wo = 0;
+if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>{ sdk.game.loadingFinished(); sdk.game.gameplayStart(); }); }
+function check(p){ return wins.some(w=>w.every(i=>b[i]===p)); }
+function render(){
+  const el=document.getElementById('board'); el.innerHTML='';
+  b.forEach((v,i)=>{
+    const d=document.createElement('button');
+    d.className='cell '+(v?v.toLowerCase():'');
+    d.textContent=v; d.onclick=()=>play(i);
+    el.appendChild(d);
+  });
+}
+function play(i){
+  if(done||b[i]) return;
+  b[i]='X'; if(sdk) sdk.ui.vibrate(12);
+  if(check('X')){ wx++; done=true; document.getElementById('wx').textContent=wx; document.getElementById('msg').textContent='أحسنت! فزت 🎉'; if(sdk){sdk.score.submit(wx*10).catch(()=>{});sdk.game.happyTime(0.8);} }
+  else if(b.every(Boolean)){ done=true; document.getElementById('msg').textContent='تعادل!'; }
+  else {
+    const empty=b.map((v,k)=>v?-1:k).filter(k=>k>=0);
+    const pick = empty[Math.floor(Math.random()*empty.length)];
+    b[pick]='O';
+    if(check('O')){ wo++; done=true; document.getElementById('wo').textContent=wo; document.getElementById('msg').textContent='فاز الذكاء! حاول مجدداً'; }
+    else if(b.every(Boolean)){ done=true; document.getElementById('msg').textContent='تعادل!'; }
+  }
+  render();
+}
+function reset(){ b=Array(9).fill(''); done=false; document.getElementById('msg').textContent='دورك!'; render(); }
+render();
+</script>
+</body>
+</html>

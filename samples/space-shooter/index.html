@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>حارس الفضاء — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none;touch-action:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05050a;color:#fff;font-family:'Cairo',system-ui,sans-serif}
+  canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+  .pill{background:rgba(15,15,24,.75);border:1px solid rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-weight:800;font-size:14px}
+  .overlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,5,10,.82);gap:14px;text-align:center}
+  .overlay.hidden{display:none}
+  .btn{border:none;cursor:pointer;font-family:inherit;padding:12px 28px;border-radius:14px;font-size:16px;font-weight:800;background:linear-gradient(135deg,#f43f5e,#f97316);color:#fff}
+</style>
+</head>
+<body>
+<div class="hud"><div class="pill">💥 <span id="score">0</span></div><div class="pill">❤️ <span id="hp">3</span></div></div>
+<canvas id="c"></canvas>
+<div class="overlay" id="ov">
+  <div style="font-size:32px;font-weight:900;color:#fb7185" id="ovTitle">حارس الفضاء</div>
+  <div style="color:#a1a1aa;font-size:14px" id="ovSub">حرّك مركبتك وتطلق النار تلقائياً لتدمير الأعداء!</div>
+  <button class="btn" id="startBtn">ابدأ المهمة</button>
+</div>
+<script>
+const sdk = window.ElKafiPlaySDK || null;
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let W, H, px, score=0, hp=3, bullets=[], enemies=[], fireT=0, spawnT=0, running=false, lastTs=0;
+function resize(){ W=c.width=window.innerWidth; H=c.height=window.innerHeight; px=W/2; }
+window.addEventListener('resize', resize); resize();
+if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
+function start(){
+  score=0; hp=3; bullets=[]; enemies=[]; running=true;
+  document.getElementById('score').textContent=0; document.getElementById('hp').textContent=3;
+  document.getElementById('ov').classList.add('hidden');
+  if(sdk) sdk.game.gameplayStart();
+}
+function over(){
+  running=false;
+  if(sdk){ sdk.game.gameplayStop(); sdk.score.submit(score).catch(()=>{}); sdk.ui.vibrate(80); }
+  document.getElementById('ovTitle').textContent='انتهت المهمة!';
+  document.getElementById('ovSub').textContent=`النقاط: ${score}`;
+  document.getElementById('startBtn').textContent='إعادة المهمة';
+  document.getElementById('ov').classList.remove('hidden');
+}
+c.addEventListener('pointermove', e=>{ px=Math.max(20,Math.min(W-20,e.clientX)); });
+c.addEventListener('pointerdown', e=>{ px=Math.max(20,Math.min(W-20,e.clientX)); });
+document.getElementById('startBtn').onclick=start;
+function loop(ts){
+  const dt=Math.min(0.05,(ts-(lastTs||ts))/1000); lastTs=ts;
+  ctx.fillStyle='#05050a'; ctx.fillRect(0,0,W,H);
+  if(running){
+    fireT-=dt; if(fireT<=0){ bullets.push({x:px,y:H-82,vy:-520}); fireT=0.22; }
+    spawnT-=dt; if(spawnT<=0){ enemies.push({x:24+Math.random()*(W-48),y:-24,vy:130+Math.random()*90,r:16}); spawnT=0.7; }
+    for(let i=bullets.length-1;i>=0;i--){ bullets[i].y+=bullets[i].vy*dt; if(bullets[i].y<-10) bullets.splice(i,1); }
+    for(let i=enemies.length-1;i>=0;i--){
+      const e=enemies[i]; e.y+=e.vy*dt;
+      let hit=false;
+      for(let j=bullets.length-1;j>=0;j--){
+        if(Math.hypot(bullets[j].x-e.x, bullets[j].y-e.y)<e.r+6){
+          bullets.splice(j,1); hit=true; score+=10; document.getElementById('score').textContent=score; if(sdk)sdk.ui.vibrate(10); break;
+        }
+      }
+      if(hit){ enemies.splice(i,1); continue; }
+      if(e.y>H-40){ enemies.splice(i,1); hp--; document.getElementById('hp').textContent=hp; if(hp<=0) over(); }
+    }
+  }
+  ctx.fillStyle='#38bdf8'; bullets.forEach(b=>ctx.fillRect(b.x-2,b.y,4,12));
+  ctx.fillStyle='#f43f5e'; enemies.forEach(e=>{ ctx.beginPath(); ctx.arc(e.x,e.y,e.r,0,Math.PI*2); ctx.fill(); });
+  ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.moveTo(px,H-82); ctx.lineTo(px+16,H-54); ctx.lineTo(px-16,H-54); ctx.closePath(); ctx.fill();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

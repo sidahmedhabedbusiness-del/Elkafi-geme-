@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>تحدي الألوان — الكافي للألعاب</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none}
+  html,body{width:100%;height:100%;background:#0a0a10;color:#fff;font-family:'Cairo',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:16px;text-align:center}
+  .hud{display:flex;gap:12px}
+  .pill{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-weight:800;font-size:14px}
+  .word{font-size:48px;font-weight:900;min-height:70px;display:flex;align-items:center;justify-content:center}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(320px,90vw)}
+  .cbtn{border:none;border-radius:14px;padding:16px;font-family:inherit;font-size:17px;font-weight:800;color:#fff;cursor:pointer}
+  .start{border:none;cursor:pointer;font-family:inherit;padding:12px 26px;border-radius:12px;font-size:16px;font-weight:800;background:linear-gradient(135deg,#e11d48,#f97316);color:#fff}
+</style>
+</head>
+<body>
+<div class="hud"><div class="pill">النقاط: <span id="score">0</span></div><div class="pill">الوقت: <span id="time">25</span>ث</div></div>
+<div style="color:#a1a1aa;font-size:14px">اختر <b>لون الكلمة</b> وليس معناها!</div>
+<div class="word" id="word">تحدي الألوان</div>
+<div class="btns" id="btns"></div>
+<button class="start" id="startBtn" onclick="start()">ابدأ التحدي</button>
+<script>
+const sdk = window.ElKafiPlaySDK || null;
+const C = [{n:'أحمر',h:'#ef4444'},{n:'أزرق',h:'#3b82f6'},{n:'أخضر',h:'#22c55e'},{n:'أصفر',h:'#eab308'}];
+let score=0, time=25, target=0, tmr, running=false;
+if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
+const btns=document.getElementById('btns');
+C.forEach((c,i)=>{
+  const b=document.createElement('button'); b.className='cbtn'; b.textContent=c.n; b.style.background=c.h;
+  b.onclick=()=>pick(i); btns.appendChild(b);
+});
+function nextQ(){
+  const w=Math.floor(Math.random()*C.length);
+  target=Math.floor(Math.random()*C.length);
+  const el=document.getElementById('word'); el.textContent=C[w].n; el.style.color=C[target].h;
+}
+function pick(i){
+  if(!running) return;
+  if(i===target){ score+=10; if(sdk) sdk.ui.vibrate(10); }
+  else { score=Math.max(0,score-5); if(sdk) sdk.ui.vibrate(40); }
+  document.getElementById('score').textContent=score;
+  nextQ();
+}
+function start(){
+  score=0; time=25; running=true;
+  document.getElementById('score').textContent=0;
+  document.getElementById('time').textContent=25;
+  document.getElementById('startBtn').style.display='none';
+  if(sdk) sdk.game.gameplayStart();
+  nextQ();
+  clearInterval(tmr);
+  tmr=setInterval(()=>{
+    time--; document.getElementById('time').textContent=time;
+    if(time<=0){
+      running=false; clearInterval(tmr);
+      document.getElementById('word').textContent='انتهى الوقت!';
+      document.getElementById('word').style.color='#fff';
+      document.getElementById('startBtn').style.display='inline-block';
+      document.getElementById('startBtn').textContent='العب مجدداً';
+      if(sdk){ sdk.game.gameplayStop(); sdk.score.submit(score).catch(()=>{}); sdk.game.happyTime(0.6); }
+    }
+  },1000);
+}
+</script>
+</body>
+</html>
