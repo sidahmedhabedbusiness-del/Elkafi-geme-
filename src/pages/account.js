@@ -40,6 +40,22 @@ export function renderAccountPage() {
             <span>المتابعة بحساب Google</span>
           </button>
         </div>
+        <div id="tgBtnWrap" style="display:flex;justify-content:center;margin-top:10px;min-height:40px;">
+          <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="elkafi_admin_bot" data-size="large" data-radius="10" data-onauth="onTelegramAuth(user)" data-request-access="write"></script>
+        </div>
+        <script>
+          window.onTelegramAuth = async function (tgUser) {
+            try {
+              const res = await window.ekgApi('/api/auth/telegram', { method: 'POST', body: tgUser });
+              if (res && res.user) {
+                window.ekgToast('تم تسجيل الدخول عبر تيليجرام! 🎉');
+                location.reload();
+              }
+            } catch (err) {
+              window.ekgToast((err && err.message) || 'تعذّر تسجيل الدخول عبر تيليجرام');
+            }
+          };
+        </script>
       </div>
     </div>
 

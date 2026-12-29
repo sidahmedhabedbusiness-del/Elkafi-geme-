@@ -1306,6 +1306,53 @@ self.addEventListener('fetch', (e) => {
       return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
     }
 
+    // TELEGRAM LOGIN WIDGET SIGN-IN
+    if (path === '/api/auth/telegram' && method === 'POST') {
+      const b = await readJson(req);
+      const tgId = String(b?.id || '').trim();
+      const hash = String(b?.hash || '').trim().toLowerCase();
+      const authDate = Number(b?.auth_date || 0);
+      if (!tgId || !hash || !authDate) return err('invalid_telegram', 'بيانات تيليجرام غير مكتملة', 400);
+      if (Math.abs(nowSec() - authDate) > 86400) return err('expired_telegram', 'انتهت صلاحية تسجيل تيليجرام، أعد المحاولة', 401);
+      const tgToken = String(await getSetting(env, 'telegram_bot_token', '') || env.TELEGRAM_BOT_TOKEN || '').trim();
+      if (!tgToken) return err('telegram_not_configured', 'بوت تيليجرام غير مهيأ في لوحة الإدارة بعد', 503);
+
+      const entries = Object.entries(b)
+        .filter(([k, v]) => k !== 'hash' && v !== undefined && v !== null)
+        .sort(([a], [b2]) => a.localeCompare(b2))
+        .map(([k, v]) => `${k}=${v}`);
+      const secretBuf = await crypto.subtle.digest('SHA-256', encoder.encode(tgToken));
+      const key = await crypto.subtle.importKey('raw', secretBuf, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sigBuf = await crypto.subtle.sign('HMAC', key, encoder.encode(entries.join('\n')));
+      const expectedHex = [...new Uint8Array(sigBuf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+      if (expectedHex !== hash) return err('invalid_signature', 'توقيع تيليجرام غير صالح', 401);
+
+      const tgUser = String(b?.username || '').slice(0, 60);
+      const fullName = [b?.first_name, b?.last_name].filter(Boolean).join(' ').trim() || (tgUser ? `@${tgUser}` : `لاعب ${tgId.slice(-4)}`);
+      const ts = nowSec();
+      const link = await env.DB.prepare('SELECT user_id FROM telegram_links WHERE chat_id = ?').bind(tgId).first().catch(() => null);
+      let u = link ? await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(link.user_id).first().catch(() => null) : null;
+      if (!u) {
+        const email = `tg_${tgId}@elkafi.app`;
+        u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first().catch(() => null);
+        if (!u) {
+          const userId = uid();
+          const salt = uid();
+          const iterations = 100000;
+          const randHash = await hashPassword(uid() + uid(), salt, iterations);
+          await env.DB.batch([
+            env.DB.prepare('INSERT INTO users (id, email, password_hash, salt, iterations, display_name, role, xp, coins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 10, ?)').bind(userId, email, randHash, salt, iterations, fullName.slice(0, 40), 'player', ts),
+            env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(tgId),
+            env.DB.prepare('INSERT INTO telegram_links (user_id, chat_id, username, linked_at) VALUES (?, ?, ?, ?)').bind(userId, tgId, tgUser, ts)
+          ]);
+          u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+        }
+      }
+      if (!u || u.is_suspended) return err('suspended', 'الحساب غير متاح', 403);
+      const { token, cookie } = await createSessionToken(u.id, req, env);
+      return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
+    }
+
     // GOOGLE SIGN-IN (Google Identity Services ID Token verification)
     if (path === '/api/auth/google' && method === 'POST') {
       const rl = await rateLimit(env, `gauth:${getClientIp(req)}`, 15, 300);
