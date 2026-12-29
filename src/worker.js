@@ -134,6 +134,7 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_game_achievements (user_id TEXT NOT NULL, game_id TEXT NOT NULL, code TEXT NOT NULL, unlocked_at INTEGER NOT NULL, PRIMARY KEY (user_id, game_id, code))`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_links (user_id TEXT PRIMARY KEY, chat_id TEXT UNIQUE NOT NULL, username TEXT NOT NULL DEFAULT '', linked_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS chess_rooms (code TEXT PRIMARY KEY, board_json TEXT NOT NULL, turn TEXT NOT NULL DEFAULT 'w', moves_count INTEGER NOT NULL DEFAULT 0, white_id TEXT NOT NULL, black_id TEXT, white_name TEXT NOT NULL DEFAULT 'الأبيض', black_name TEXT NOT NULL DEFAULT 'الأسود', winner TEXT, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY, coins_balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, delta INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'bonus', ref_id TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referral_codes (user_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)`),
@@ -4662,6 +4663,59 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
     if (path === '/chat') return html(renderChatPage());
     if (path === '/account' || path === '/login') return html(renderAccountPage());
     if (path === '/dev') return html(renderDevPage());
+
+    // 1v1 Online Chess API (D1-backed)
+    if (path === '/api/chess/room' && method === 'POST') {
+      const b = await readJson(req).catch(() => ({}));
+      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      const playerId = String(b?.playerId || uid()).slice(0, 64);
+      const name = String(b?.name || 'الأبيض').slice(0, 24);
+      const boardJson = JSON.stringify(b?.board || []);
+      const ts = nowSec();
+      await env.DB.prepare(
+        `INSERT INTO chess_rooms (code, board_json, turn, moves_count, white_id, black_id, white_name, black_name, winner, updated_at)
+         VALUES (?, ?, 'w', 0, ?, NULL, ?, 'بانتظار خصم...', NULL, ?)`
+      ).bind(code, boardJson, playerId, name, ts).run();
+      return json({ ok: true, code, color: 'w', playerId });
+    }
+    const chessJoinM = path.match(/^\/api\/chess\/room\/([A-Z0-9]{4,10})\/join$/i);
+    if (chessJoinM && method === 'POST') {
+      const code = chessJoinM[1].toUpperCase();
+      const b = await readJson(req).catch(() => ({}));
+      const playerId = String(b?.playerId || uid()).slice(0, 64);
+      const name = String(b?.name || 'الأسود').slice(0, 24);
+      const r = await env.DB.prepare('SELECT * FROM chess_rooms WHERE code = ?').bind(code).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      if (r.white_id === playerId) return json({ ok: true, code, color: 'w', room: r });
+      if (!r.black_id || r.black_id === playerId) {
+        if (!r.black_id) {
+          await env.DB.prepare('UPDATE chess_rooms SET black_id = ?, black_name = ?, updated_at = ? WHERE code = ?').bind(playerId, name, nowSec(), code).run();
+          r.black_id = playerId; r.black_name = name;
+        }
+        return json({ ok: true, code, color: 'b', room: r });
+      }
+      return err('room_full', 'الغرفة ممتلئة بالفعل', 409);
+    }
+    const chessGetM = path.match(/^\/api\/chess\/room\/([A-Z0-9]{4,10})$/i);
+    if (chessGetM && method === 'GET') {
+      const r = await env.DB.prepare('SELECT * FROM chess_rooms WHERE code = ?').bind(chessGetM[1].toUpperCase()).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      return json({ ok: true, room: { ...r, board: JSON.parse(r.board_json || '[]') } });
+    }
+    const chessMoveM = path.match(/^\/api\/chess\/room\/([A-Z0-9]{4,10})\/move$/i);
+    if (chessMoveM && method === 'POST') {
+      const code = chessMoveM[1].toUpperCase();
+      const b = await readJson(req).catch(() => ({}));
+      const r = await env.DB.prepare('SELECT * FROM chess_rooms WHERE code = ?').bind(code).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      const boardJson = JSON.stringify(b?.board || []);
+      const nextTurn = b?.turn === 'b' ? 'b' : 'w';
+      const winner = b?.winner ? String(b.winner).slice(0, 8) : null;
+      await env.DB.prepare(
+        'UPDATE chess_rooms SET board_json = ?, turn = ?, moves_count = moves_count + 1, winner = ?, updated_at = ? WHERE code = ?'
+      ).bind(boardJson, nextTurn, winner, nowSec(), code).run();
+      return json({ ok: true });
+    }
 
     if (path.startsWith('/cover/') && path.endsWith('.svg') && method === 'GET') {
       const id = decodeURIComponent(path.slice('/cover/'.length, -4));
