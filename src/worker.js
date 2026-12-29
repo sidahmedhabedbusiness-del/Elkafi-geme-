@@ -12,6 +12,7 @@ import { renderSponsorPage } from './pages/sponsor.js';
 import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 import { BUILTIN_GAMES, getBuiltinGame, getBuiltinGameHtml, getBuiltinCoverSvg } from './builtin-games.js';
+import { BUILTIN_ENHANCER_HTML } from './builtin-enhancer.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -4621,7 +4622,12 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
     if (path.startsWith('/builtin/') && method === 'GET') {
       const id = decodeURIComponent(path.slice('/builtin/'.length).replace(/\/+$/, ''));
       const gameHtml = getBuiltinGameHtml(id);
-      if (gameHtml) return html(gameHtml);
+      if (gameHtml) {
+        const enhanced = gameHtml.includes('</body>')
+          ? gameHtml.replace('</body>', BUILTIN_ENHANCER_HTML + '</body>')
+          : (gameHtml + BUILTIN_ENHANCER_HTML);
+        return html(enhanced);
+      }
     }
 
     return new Response('Not found', { status: 404 });
