@@ -52,8 +52,14 @@ jobs:
       - name: Rename APK for direct download
         run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ElkafiGames-android.apk
 
-      - name: Print APK SHA-1 Fingerprint
-        run: keytool -printcert -jarfile app/build/outputs/apk/release/ElkafiGames-android.apk | grep -E "SHA1:|SHA256:" || true
+      - name: Print APK SHA-1 and SHA-256 Fingerprint
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/ElkafiGames-android.apk | grep -E "SHA-256|SHA-1|Signer" || true
+          else
+            keytool -printcert -jarfile app/build/outputs/apk/release/ElkafiGames-android.apk || true
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
