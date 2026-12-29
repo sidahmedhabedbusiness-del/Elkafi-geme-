@@ -135,6 +135,7 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_links (user_id TEXT PRIMARY KEY, chat_id TEXT UNIQUE NOT NULL, username TEXT NOT NULL DEFAULT '', linked_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS telegram_link_codes (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS chess_rooms (code TEXT PRIMARY KEY, board_json TEXT NOT NULL, turn TEXT NOT NULL DEFAULT 'w', moves_count INTEGER NOT NULL DEFAULT 0, white_id TEXT NOT NULL, black_id TEXT, white_name TEXT NOT NULL DEFAULT 'الأبيض', black_name TEXT NOT NULL DEFAULT 'الأسود', winner TEXT, updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS pvp_rooms (code TEXT PRIMARY KEY, game_id TEXT NOT NULL, state_json TEXT NOT NULL DEFAULT '{}', turn TEXT NOT NULL DEFAULT 'h', host_id TEXT NOT NULL, guest_id TEXT, host_score INTEGER NOT NULL DEFAULT 0, guest_score INTEGER NOT NULL DEFAULT 0, winner TEXT, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY, coins_balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, delta INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'bonus', ref_id TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referral_codes (user_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)`),
@@ -4714,6 +4715,59 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
       await env.DB.prepare(
         'UPDATE chess_rooms SET board_json = ?, turn = ?, moves_count = moves_count + 1, winner = ?, updated_at = ? WHERE code = ?'
       ).bind(boardJson, nextTurn, winner, nowSec(), code).run();
+      return json({ ok: true });
+    }
+
+    // Unified 1v1 Online PvP Rooms API (D1-backed)
+    if (path === '/api/pvp/room' && method === 'POST') {
+      const b = await readJson(req).catch(() => ({}));
+      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      const gameId = String(b?.gameId || 'xo-online').slice(0, 40);
+      const playerId = String(b?.playerId || uid()).slice(0, 64);
+      const stateJson = JSON.stringify(b?.state || {});
+      await env.DB.prepare(
+        `INSERT INTO pvp_rooms (code, game_id, state_json, turn, host_id, guest_id, host_score, guest_score, winner, updated_at)
+         VALUES (?, ?, ?, 'h', ?, NULL, 0, 0, NULL, ?)`
+      ).bind(code, gameId, stateJson, playerId, nowSec()).run();
+      return json({ ok: true, code, role: 'h', playerId });
+    }
+    const pvpJoinM = path.match(/^\/api\/pvp\/room\/([A-Z0-9]{4,10})\/join$/i);
+    if (pvpJoinM && method === 'POST') {
+      const code = pvpJoinM[1].toUpperCase();
+      const b = await readJson(req).catch(() => ({}));
+      const playerId = String(b?.playerId || uid()).slice(0, 64);
+      const r = await env.DB.prepare('SELECT * FROM pvp_rooms WHERE code = ?').bind(code).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      if (r.host_id === playerId) return json({ ok: true, code, role: 'h', room: { ...r, state: JSON.parse(r.state_json || '{}') } });
+      if (!r.guest_id || r.guest_id === playerId) {
+        if (!r.guest_id) {
+          await env.DB.prepare('UPDATE pvp_rooms SET guest_id = ?, updated_at = ? WHERE code = ?').bind(playerId, nowSec(), code).run();
+          r.guest_id = playerId;
+        }
+        return json({ ok: true, code, role: 'g', room: { ...r, state: JSON.parse(r.state_json || '{}') } });
+      }
+      return err('room_full', 'الغرفة ممتلئة بالفعل', 409);
+    }
+    const pvpGetM = path.match(/^\/api\/pvp\/room\/([A-Z0-9]{4,10})$/i);
+    if (pvpGetM && method === 'GET') {
+      const r = await env.DB.prepare('SELECT * FROM pvp_rooms WHERE code = ?').bind(pvpGetM[1].toUpperCase()).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      return json({ ok: true, room: { ...r, state: JSON.parse(r.state_json || '{}') } });
+    }
+    const pvpMoveM = path.match(/^\/api\/pvp\/room\/([A-Z0-9]{4,10})\/move$/i);
+    if (pvpMoveM && method === 'POST') {
+      const code = pvpMoveM[1].toUpperCase();
+      const b = await readJson(req).catch(() => ({}));
+      const r = await env.DB.prepare('SELECT * FROM pvp_rooms WHERE code = ?').bind(code).first();
+      if (!r) return err('not_found', 'الغرفة غير موجودة', 404);
+      const stateJson = b?.state !== undefined ? JSON.stringify(b.state) : r.state_json;
+      const turn = b?.turn === 'g' ? 'g' : (b?.turn === 'h' ? 'h' : r.turn);
+      const hs = Number.isFinite(Number(b?.hostScore)) ? Math.floor(Number(b.hostScore)) : r.host_score;
+      const gs = Number.isFinite(Number(b?.guestScore)) ? Math.floor(Number(b.guestScore)) : r.guest_score;
+      const winner = b?.winner ? String(b.winner).slice(0, 8) : (b?.winner === null ? null : r.winner);
+      await env.DB.prepare(
+        'UPDATE pvp_rooms SET state_json = ?, turn = ?, host_score = ?, guest_score = ?, winner = ?, updated_at = ? WHERE code = ?'
+      ).bind(stateJson, turn, hs, gs, winner, nowSec(), code).run();
       return json({ ok: true });
     }
 
