@@ -216,6 +216,22 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           <button class="btn btn-danger" type="submit" style="width:100%;">إرسال</button>
         </form>
       </div>
+    <style>
+      .desktop-bottom-ad { display: none; }
+      @media (min-width: 900px) {
+        .desktop-bottom-ad {
+          display: flex; align-items: center; justify-content: center;
+          position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+          background: rgba(9, 11, 16, 0.92);
+          border-top: 1px solid rgba(255, 255, 255, 0.12);
+          padding: 6px 12px; min-height: 98px;
+          backdrop-filter: blur(8px);
+        }
+        .desktop-bottom-ad iframe { border: 0; width: 728px; max-width: 100%; height: 90px; overflow: hidden; display: block; }
+      }
+    </style>
+    <div class="desktop-bottom-ad" id="desktopBottomAd">
+      <iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="Ad"></iframe>
     </div>
   `;
 
@@ -287,7 +303,13 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           $('adKindBadge').textContent = kind === 'rewarded' ? 'إعلان بمكافأة' : 'إعلان';
           $('adSubText').textContent = ''; $('adOvImg').style.display = 'none'; $('adCtaBtn').style.display = 'none'; $('adOvHtml').style.display = 'none';
           window.ekgApi('/api/ads/active?placement=' + (kind === 'rewarded' ? 'rewarded' : 'interstitial')).then((r) => {
-            const ad = r && r.ad; if (!ad) return;
+            const ad = r && r.ad;
+            if (!ad) {
+              $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
+              $('adOvHtml').style.display = 'block';
+              $('adOvHtml').innerHTML = '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;overflow:hidden;display:block;margin:auto;"></iframe>';
+              return;
+            }
             fetch('/api/ads/' + encodeURIComponent(ad.id) + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'impression' }) }).catch(() => {});
             $('adTitleText').textContent = ad.title || 'إعلان';
             if (ad.description) $('adSubText').textContent = ad.description;
@@ -297,7 +319,11 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
               const href = window.ekgSafeHref(ad.cta_url);
               if (href !== '#') { const c = $('adCtaBtn'); c.textContent = ad.cta_text || 'زيارة'; c.href = href; c.style.display = 'inline-flex'; }
             }
-          }).catch(() => {});
+          }).catch(() => {
+            $('adTitleText').textContent = kind === 'rewarded' ? 'شاهد الإعلان للحصول على فرصة إضافية' : 'إعلان قصير';
+            $('adOvHtml').style.display = 'block';
+            $('adOvHtml').innerHTML = '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;overflow:hidden;display:block;margin:auto;"></iframe>';
+          });
           $('adSkipBtn').disabled = true; $('adTimerNum').textContent = String(secs); ov.style.display = 'flex';
           const iv = setInterval(() => { secs--; if (secs <= 0) { clearInterval(iv); $('adTimerNum').textContent = '✓'; $('adSkipBtn').disabled = false; } else $('adTimerNum').textContent = String(secs); }, 1000);
           $('adSkipBtn').onclick = () => { clearInterval(iv); ov.style.display = 'none'; resolve({ shown: true, rewarded: kind === 'rewarded' }); };
@@ -315,8 +341,10 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           if (module === 'game') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true });
           if (module === 'ad' && action === 'requestBreak') {
             const adType = payload && payload.type === 'rewarded' ? 'rewarded' : 'midgame';
-            const dec = await window.ekgApi('/api/ad/decision', { method: 'POST', body: { sessionId, type: adType } }).catch(() => ({ show: false }));
-            if (!dec.show) return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { shown: false, rewarded: false });
+            if (adType !== 'rewarded') {
+              const dec = await window.ekgApi('/api/ad/decision', { method: 'POST', body: { sessionId, type: adType } }).catch(() => ({ show: false }));
+              if (!dec.show) return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { shown: false, rewarded: false });
+            }
             return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await showAdBreak(adType));
           }
           if (module === 'telemetry' && action === 'error') {
