@@ -326,6 +326,7 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           if (module === 'score' && action === 'submit') {
             const d = await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/score', { method: 'POST', body: { score: Number(payload.score), sessionId: payload.sessionId || sessionId } });
             if (d.best) { window.ekgToast('رقم قياسي جديد: ' + d.score); $('chScore').value = d.score; loadLeaderboard(); }
+            if (window.ekgOfferGameOverAd) window.ekgOfferGameOverAd(Number(payload.score || 0));
             return replySdk(srcWin, replyOrigin, msg.sdk, reqId, d);
           }
           if (module === 'score' && action === 'leaderboard') return replySdk(srcWin, replyOrigin, msg.sdk, reqId, await window.ekgApi('/api/games/' + encodeURIComponent(gid) + '/leaderboard'));
@@ -372,6 +373,72 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           return replySdk(srcWin, replyOrigin, msg.sdk, reqId, { ok: true });
         } catch (err) { return replySdk(srcWin, replyOrigin, msg.sdk, reqId, null, { code: 'host_error', message: err.message }); }
       });
+
+      let lastGameOverAdAt = 0;
+      window.ekgOfferGameOverAd = function (lastScore) {
+        const now = Date.now();
+        if (now - lastGameOverAdAt < 90000) return; // 90s cooldown so players are never spammed
+        if (document.getElementById('ekgGoAdModal')) return;
+        lastGameOverAdAt = now;
+        const m = document.createElement('div');
+        m.id = 'ekgGoAdModal';
+        m.className = 'modal-bg open';
+        m.innerHTML =
+          '<div class="modal-box" style="text-align:center;">' +
+            '<span class="badge badge-gold" style="margin-bottom:8px;">انتهت الجولة</span>' +
+            '<h3 style="font-size:18px;font-weight:900;margin-bottom:4px;">حصلت على ' + Number(lastScore || 0) + ' نقطة!</h3>' +
+            '<p style="font-size:13px;color:var(--muted);margin-bottom:14px;">شاهد إعلاناً قصيراً اختيارياً واربح <strong>+5 كوينز</strong> في محفظتك.</p>' +
+            '<div id="ekgGoAdSlot" style="display:none;margin:10px auto;border-radius:12px;overflow:hidden;background:var(--surface-2);padding:8px;"></div>' +
+            '<div id="ekgGoAdCnt" style="display:none;font-size:26px;font-weight:900;color:var(--accent);margin:6px 0;">15</div>' +
+            '<div class="row" style="justify-content:center;gap:8px;">' +
+              '<button type="button" class="btn btn-primary btn-sm" id="ekgGoWatchBtn" style="flex:1;">شاهد واربح +5</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" id="ekgGoSkipBtn">تخطي</button>' +
+            '</div>' +
+          '</div>';
+        document.body.appendChild(m);
+        const watchBtn = m.querySelector('#ekgGoWatchBtn');
+        const skipBtn = m.querySelector('#ekgGoSkipBtn');
+        skipBtn.addEventListener('click', () => m.remove());
+        watchBtn.addEventListener('click', async () => {
+          watchBtn.disabled = true;
+          if (typeof window.ekgShowTgRewardedAd === 'function' && typeof window.show_11175039 === 'function') {
+            await window.ekgShowTgRewardedAd(async () => {
+              try {
+                const r = await window.ekgApi('/api/account/ad-reward', { method: 'POST' });
+                window.ekgToast(r.message || '🎉 تم إضافة +5 كوينز!');
+              } catch (e) { window.ekgToast(e.message || 'سجّل الدخول لحفظ الكوينز'); }
+            });
+            m.remove();
+            return;
+          }
+          const slot = m.querySelector('#ekgGoAdSlot');
+          const cnt = m.querySelector('#ekgGoAdCnt');
+          slot.style.display = 'block';
+          slot.innerHTML = '<iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" style="border:0;padding:0;width:100%;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;"></iframe>';
+          cnt.style.display = 'block';
+          let left = 15;
+          watchBtn.textContent = 'انتظر (' + left + ')';
+          const timer = setInterval(() => {
+            left--;
+            cnt.textContent = left > 0 ? String(left) : '✓';
+            if (left <= 0) {
+              clearInterval(timer);
+              watchBtn.disabled = false;
+              watchBtn.textContent = 'استلام +5 كوينز';
+              watchBtn.onclick = async () => {
+                watchBtn.disabled = true;
+                try {
+                  const r = await window.ekgApi('/api/account/ad-reward', { method: 'POST' });
+                  window.ekgToast(r.message || '🎉 تم إضافة +5 كوينز!');
+                } catch (e) { window.ekgToast(e.message || 'سجّل الدخول لحفظ الكوينز'); }
+                m.remove();
+              };
+            } else {
+              watchBtn.textContent = 'انتظر (' + left + ')';
+            }
+          }, 1000);
+        });
+      };
 
       function toggleMute() { muted = !muted; $('muteBtn').textContent = muted ? 'صوت' : 'كتم'; try { frameEl.contentWindow.postMessage({ type: 'elkafi:mute', muted }, PLAY_ORIGIN); } catch {} }
       function toggleTheater() { $('frameWrap').classList.toggle('theater'); }
