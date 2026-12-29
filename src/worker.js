@@ -11,6 +11,7 @@ import { renderProfilePage } from './pages/profile.js';
 import { renderSponsorPage } from './pages/sponsor.js';
 import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
+import { BUILTIN_GAMES, getBuiltinGameHtml } from './builtin-games.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -2350,14 +2351,16 @@ self.addEventListener('fetch', (e) => {
       const sort = url.searchParams.get('sort') || 'popular';
       if ((!cat || cat === 'all') && !q && sort === 'popular') {
         const cached = await getCachedLiveCatalog(env);
+        const existingIds = new Set((cached.games || []).map((g) => g.slug || g.id));
+        const merged = [...(cached.games || []), ...BUILTIN_GAMES.filter((g) => !existingIds.has(g.id))];
         if (u) {
           const favSet = await getUserFavoriteSet(env, u.id);
           return json({
             ...cached,
-            games: cached.games.map((g) => ({ ...g, is_fav: favSet.has(g.id) ? 1 : 0 }))
+            games: merged.map((g) => ({ ...g, is_fav: favSet.has(g.id) ? 1 : 0 }))
           }, 200, { 'X-Cache': 'KV-EDGE+FAV' });
         }
-        return json(cached, 200, { 'X-Cache': 'KV-EDGE' });
+        return json({ ...cached, games: merged }, 200, { 'X-Cache': 'KV-EDGE' });
       }
       const binds = [];
       let sql = `SELECT g.id, g.slug, g.title_ar, g.title_en, g.description_ar, g.category, g.orientation, g.thumbnail_url, g.plays_count, g.created_at, g.active_version_id,
@@ -2377,7 +2380,15 @@ self.addEventListener('fetch', (e) => {
       sql += ' LIMIT 80';
       const { results } = await env.DB.prepare(sql).bind(...binds).all().catch(() => ({ results: [] }));
       const featuredGameId = await getSetting(env, 'featured_game_id', '');
-      return json({ games: results || [], featuredGameId });
+      const existingIds = new Set((results || []).map((g) => g.slug || g.id));
+      const ql = q.toLowerCase();
+      const extra = (sort === 'favorites') ? [] : BUILTIN_GAMES.filter((g) => {
+        if (existingIds.has(g.id)) return false;
+        if (cat && cat !== 'all' && g.category !== cat) return false;
+        if (ql && !`${g.title_ar} ${g.title_en} ${g.description_ar}`.toLowerCase().includes(ql)) return false;
+        return true;
+      });
+      return json({ games: [...(results || []), ...extra], featuredGameId });
     }
 
     const gameDetailM = path.match(/^\/api\/games\/([^/]+)$/);
@@ -4586,6 +4597,12 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
     if (path === '/chat') return html(renderChatPage());
     if (path === '/account' || path === '/login') return html(renderAccountPage());
     if (path === '/dev') return html(renderDevPage());
+
+    if (path.startsWith('/builtin/') && method === 'GET') {
+      const id = decodeURIComponent(path.slice('/builtin/'.length).replace(/\/+$/, ''));
+      const gameHtml = getBuiltinGameHtml(id);
+      if (gameHtml) return html(gameHtml);
+    }
 
     return new Response('Not found', { status: 404 });
   },
