@@ -12,6 +12,7 @@ import { renderSponsorPage } from './pages/sponsor.js';
 import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 import { BUILTIN_GAMES, getBuiltinGame, getBuiltinGameHtml, getBuiltinCoverSvg } from './builtin-games.js';
+import { APP_ADS_TXT } from './app-ads.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -4778,6 +4779,13 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
         'UPDATE pvp_rooms SET state_json = ?, turn = ?, host_score = ?, guest_score = ?, winner = ?, updated_at = ? WHERE code = ?'
       ).bind(stateJson, turn, hs, gs, winner, nowSec(), code).run();
       return json({ ok: true });
+    }
+
+    if ((path === '/app-ads.txt' || path === '/ads.txt') && method === 'GET') {
+      return new Response(APP_ADS_TXT, {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }
+      });
     }
 
     if (path.startsWith('/cover/') && path.endsWith('.svg') && method === 'GET') {
