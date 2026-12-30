@@ -41,9 +41,9 @@ export function renderAccountPage() {
           </button>
         </div>
         <div id="tgBtnWrap" style="display:flex;justify-content:center;margin-top:10px;min-height:42px;">
-          <a href="https://t.me/elkafi_admin_bot?start=login" target="_blank" rel="noopener noreferrer" class="btn btn-soft" style="width:100%;max-width:300px;gap:10px;border-color:rgba(42,171,238,0.45);color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
+          <a href="/api/auth/telegram/start" class="btn btn-soft" style="width:100%;max-width:300px;gap:10px;border-color:rgba(42,171,238,0.45);color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.04 15.47 8.7 20.2c.49 0 .7-.21.95-.46l2.28-2.18 4.72 3.46c.87.48 1.48.23 1.71-.8l3.1-14.53c.28-1.29-.47-1.8-1.31-1.48L1.88 11.25c-1.25.49-1.23 1.19-.21 1.5l4.67 1.46L17.2 7.36c.51-.34.97-.15.59.19z"/></svg>
-            <span>المتابعة عبر تيليجرام (@elkafi_admin_bot)</span>
+            <span>تسجيل الدخول باستخدام تيليجرام</span>
           </a>
         </div>
       </div>

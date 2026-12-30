@@ -1393,6 +1393,71 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true, invoiceUrl: invRes.result, pack });
     }
 
+    // TELEGRAM OPENID CONNECT (OIDC) LOGIN
+    if (path === '/api/auth/telegram/start' && method === 'GET') {
+      const clientId = String(await getSetting(env, 'telegram_oidc_client_id', '9255490152')).trim();
+      const redirectUri = `${portalOrigin}/api/auth/telegram/callback`;
+      const state = uid().slice(0, 16);
+      const authUrl = `https://oauth.telegram.org/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent('openid profile')}&state=${encodeURIComponent(state)}`;
+      return Response.redirect(authUrl, 302);
+    }
+    if (path === '/api/auth/telegram/callback' && method === 'GET') {
+      const code = url.searchParams.get('code') || '';
+      if (!code) return Response.redirect(`${portalOrigin}/account?tg_err=no_code`, 302);
+      const clientId = String(await getSetting(env, 'telegram_oidc_client_id', '9255490152')).trim();
+      const clientSecret = String(await getSetting(env, 'telegram_oidc_secret', '') || env.TELEGRAM_OIDC_SECRET || '').trim();
+      if (!clientSecret) return Response.redirect(`${portalOrigin}/account?tg_err=not_configured`, 302);
+      const redirectUri = `${portalOrigin}/api/auth/telegram/callback`;
+      try {
+        const tokenRes = await fetch('https://oauth.telegram.org/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: redirectUri,
+            client_id: clientId,
+            client_secret: clientSecret
+          })
+        });
+        const tok = await tokenRes.json().catch(() => null);
+        if (!tokenRes.ok || !tok?.id_token) {
+          return Response.redirect(`${portalOrigin}/account?tg_err=token_failed`, 302);
+        }
+        const payloadB64 = String(tok.id_token).split('.')[1] || '';
+        const jsonStr = atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/'));
+        const claims = JSON.parse(jsonStr);
+        const tgId = String(claims?.sub || claims?.id || '').trim();
+        if (!tgId) return Response.redirect(`${portalOrigin}/account?tg_err=no_sub`, 302);
+        const tgUser = String(claims?.preferred_username || '').slice(0, 60);
+        const fullName = String(claims?.name || (tgUser ? `@${tgUser}` : `لاعب ${tgId.slice(-4)}`)).slice(0, 40);
+        const ts = nowSec();
+        const link = await env.DB.prepare('SELECT user_id FROM telegram_links WHERE chat_id = ?').bind(tgId).first().catch(() => null);
+        let u = link ? await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(link.user_id).first().catch(() => null) : null;
+        if (!u) {
+          const email = `tg_${tgId}@elkafi.app`;
+          u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first().catch(() => null);
+          if (!u) {
+            const userId = uid();
+            const salt = uid();
+            const iterations = 100000;
+            const randHash = await hashPassword(uid() + uid(), salt, iterations);
+            await env.DB.batch([
+              env.DB.prepare('INSERT INTO users (id, email, password_hash, salt, iterations, display_name, role, xp, coins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 10, ?)').bind(userId, email, randHash, salt, iterations, fullName, 'player', ts),
+              env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(tgId),
+              env.DB.prepare('INSERT INTO telegram_links (user_id, chat_id, username, linked_at) VALUES (?, ?, ?, ?)').bind(userId, tgId, tgUser, ts)
+            ]);
+            u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+          }
+        }
+        if (!u || u.is_suspended) return Response.redirect(`${portalOrigin}/account?tg_err=suspended`, 302);
+        const { cookie } = await createSessionToken(u.id, req, env);
+        return new Response(null, { status: 302, headers: { Location: `${portalOrigin}/account`, 'Set-Cookie': cookie } });
+      } catch {
+        return Response.redirect(`${portalOrigin}/account?tg_err=callback_error`, 302);
+      }
+    }
+
     // TELEGRAM LOGIN WIDGET SIGN-IN
     if (path === '/api/auth/telegram' && method === 'POST') {
       const b = await readJson(req);
