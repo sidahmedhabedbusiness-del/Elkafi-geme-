@@ -428,24 +428,74 @@
     document.getElementById('buffs').innerHTML = bf.join('');
   }
 
-  function drawTank(p, color, name, shielded) {
+  function drawTank(p, color, name, shielded, wKey) {
+    const t = performance.now() / 180;
+    const wk = wKey || (p === me ? weapon : 'rapid');
     ctx.save(); ctx.translate(p.x, p.y);
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath(); ctx.ellipse(2, 6, 17, 13, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Pulsing energy shield
     if (shielded) {
       ctx.strokeStyle = 'rgba(56,189,248,0.85)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, 0, 23, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.arc(0, 0, 24 + Math.sin(t * 2) * 1.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowBlur = 0;
     }
+
     ctx.save(); ctx.rotate(p.a);
-    ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.fillRect(6, -3.5, 17, 7);
+    // Tactical boots (subtle stride)
+    const swing = Math.sin(t) * 2;
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.ellipse(-4 + swing, -9, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-4 - swing, 9, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Armored shoulders & vest
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(-11, -15, 19, 30, 9); ctx.fill(); ctx.stroke();
+
+    // Backpack
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.roundRect(-15, -9, 7, 18, 3); ctx.fill();
+
+    // Weapon model
+    if (wk === 'sniper') {
+      ctx.fillStyle = '#334155'; ctx.fillRect(4, 3, 28, 4.5);
+      ctx.fillStyle = '#a855f7'; ctx.fillRect(10, 1.5, 10, 3);
+      ctx.fillStyle = '#e2e8f0'; ctx.fillRect(30, 3.5, 4, 3.5);
+    } else if (wk === 'shotgun') {
+      ctx.fillStyle = '#475569'; ctx.fillRect(4, 2, 19, 7);
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(10, 3, 7, 5);
+    } else {
+      ctx.fillStyle = '#334155'; ctx.fillRect(4, 3, 21, 5.5);
+      ctx.fillStyle = color; ctx.fillRect(12, 4, 8, 3);
+    }
+
+    // Gloved hands gripping weapon
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath(); ctx.arc(8, 8, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(14, 3.5, 3.6, 0, Math.PI * 2); ctx.fill();
+
+    // Helmet + glowing visor
+    ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(-1, 0, 10.5, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(15,23,42,0.85)';
+    ctx.beginPath(); ctx.arc(3.5, 0, 6.2, -Math.PI * 0.42, Math.PI * 0.42); ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath(); ctx.arc(5.5, -1.8, 1.6, 0, Math.PI * 2); ctx.fill();
+
     ctx.restore();
     if (name) {
-      ctx.font = 'bold 11px Cairo,sans-serif'; ctx.fillStyle = '#e2e8f0'; ctx.textAlign = 'center';
-      ctx.fillText(name, 0, -24);
+      ctx.font = 'bold 11px Cairo,sans-serif'; ctx.fillStyle = '#f1f5f9'; ctx.textAlign = 'center';
+      ctx.fillText(name, 0, -25);
     }
     if (typeof p.hp === 'number' && p.hp < 100) {
-      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(-16, 20, 32, 4);
-      ctx.fillStyle = '#22c55e'; ctx.fillRect(-16, 20, 32 * Math.max(0, p.hp) / 100, 4);
+      ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(-16, 21, 32, 4);
+      ctx.fillStyle = p.hp > 40 ? '#22c55e' : '#ef4444';
+      ctx.fillRect(-16, 21, 32 * Math.max(0, p.hp) / 100, 4);
     }
     ctx.restore();
   }
