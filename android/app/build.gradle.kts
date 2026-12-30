@@ -11,8 +11,8 @@ android {
         applicationId = "app.elkafi.games"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.3.0"
+        versionCode = 4
+        versionName = "1.4.0"
 
         buildConfigField("String", "API_BASE", "\"https://games.elkafi.app\"")
         buildConfigField("String", "PLAY_ORIGIN", "\"https://play.elkafi.app\"")
@@ -39,7 +39,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            isShrinkResources = true
+            isShrinkResources = false
             val hasReleaseKs = !System.getenv("KEYSTORE_FILE").isNullOrBlank()
             signingConfig = if (hasReleaseKs) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
