@@ -46,6 +46,23 @@ export function renderAccountPage() {
             <span>تسجيل الدخول باستخدام تيليجرام</span>
           </a>
         </div>
+        <div id="tgErrBox" style="display:none;margin-top:10px;padding:8px 12px;border-radius:10px;background:rgba(225,29,72,0.14);border:1px solid rgba(225,29,72,0.4);color:#fda4af;font-size:12px;font-weight:700;"></div>
+        <script>
+          (function(){
+            var err = new URLSearchParams(location.search).get('tg_err');
+            if (!err) return;
+            var msgs = {
+              not_configured: 'أضف متغير TELEGRAM_OIDC_SECRET (Client Secret) في إعدادات Cloudflare Workers أولاً.',
+              token_failed: 'فشل التحقق من رمز تيليجرام — تأكد من مطابقة Client Secret و Redirect URI.',
+              no_code: 'لم يصل رمز الدخول من تيليجرام.',
+              no_sub: 'تعذّر قراءة معرّف حساب تيليجرام.',
+              suspended: 'هذا الحساب غير متاح.',
+              callback_error: 'حدث خطأ أثناء إتمام تسجيل الدخول عبر تيليجرام.'
+            };
+            var box = document.getElementById('tgErrBox');
+            if (box) { box.textContent = msgs[err] || ('خطأ تيليجرام: ' + err); box.style.display = 'block'; }
+          })();
+        </script>
       </div>
     </div>
 
