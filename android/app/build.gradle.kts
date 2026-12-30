@@ -11,8 +11,8 @@ android {
         applicationId = "app.elkafi.games"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.4.0"
+        versionCode = 5
+        versionName = "1.5.0"
 
         buildConfigField("String", "API_BASE", "\"https://games.elkafi.app\"")
         buildConfigField("String", "PLAY_ORIGIN", "\"https://play.elkafi.app\"")

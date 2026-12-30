@@ -323,8 +323,11 @@ fun ElkafiRoot(app: ElkafiApp, initialGameId: String? = null) {
                         },
                         onPlayOnline = { item ->
                             selectedGame = null
-                            val ver = item.activeVersionId.ifBlank { "latest" }
-                            val url = "${BuildConfig.PLAY_ORIGIN}/g/${item.id}/$ver/index.html"
+                            val url = if (item.activeVersionId.isBlank()) {
+                                "${BuildConfig.API_BASE}/builtin/${item.id}"
+                            } else {
+                                "${BuildConfig.PLAY_ORIGIN}/g/${item.id}/${item.activeVersionId}/index.html"
+                            }
                             GamePlayerActivity.launchOnline(ctx, item.id, item.titleAr, item.orientation, url)
                         },
                         onDeleteDownload = { gid ->
