@@ -269,11 +269,11 @@
     document.querySelectorAll('.wbtn').forEach(x => x.classList.toggle('active', x === b));
   });
   window.addEventListener('keydown', e => {
-    const k = e.key.toLowerCase(); keys[k] = true;
+    const k = (e.key || '').toLowerCase(); if (!k) return; keys[k] = true;
     if (k === '1') weapon = 'rapid'; if (k === '2') weapon = 'shotgun'; if (k === '3') weapon = 'sniper';
     document.querySelectorAll('.wbtn').forEach(x => x.classList.toggle('active', x.dataset.w === weapon));
   });
-  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('keyup', e => { const k = (e.key || '').toLowerCase(); if (k) keys[k] = false; });
   c.addEventListener('pointermove', e => { mouse.x = (e.clientX - ox) / scale; mouse.y = (e.clientY - oy) / scale; });
   c.addEventListener('pointerdown', e => { mouse.x = (e.clientX - ox) / scale; mouse.y = (e.clientY - oy) / scale; mouse.down = true; });
   window.addEventListener('pointerup', () => { mouse.down = false; });
