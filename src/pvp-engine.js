@@ -99,7 +99,7 @@ function sync(extra, immediate){
   syncTimer = setTimeout(()=>{ syncTimer=null; sendNow(); }, 180);
 }
 function showEnd(won){
-  const adHtml = won ? '' : '<div class="adbox"><div style="margin-bottom:6px">خسرت الجولة! شاهد إعلاناً لاسترداد 5 كوينز 😅</div><a href="'+DIRECT_AD+'" target="_blank" rel="noopener noreferrer" class="btn">▶ فتح الإعلان واسترداد 5 كوينز</a></div>';
+  const adHtml = won ? '' : '<div class="adbox"><div style="margin-bottom:6px">خسرت الجولة! إعلان لاسترداد 5 كوينز 😅</div><iframe data-aa="2467741" src="https://ad.a-ads.com/2467741/?size=300x250" title="A-ADS" style="border:0;padding:0;width:300px;height:250px;max-width:100%;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe></div>';
   arena.innerHTML = '<div style="font-size:38px">'+(won?'🏆':'😅')+'</div><div style="font-size:22px;font-weight:900">'+(won?'فزت بالتحدي! +10 كوينز':'حظ أوفر في الجولة القادمة')+'</div>'+adHtml;
   if(won && sdk){ sdk.game.happyTime(1); sdk.score.submit(role==='h'?hs:gs||50).catch(()=>{}); }
 }
