@@ -69,7 +69,8 @@ const RTDB_URL = 'https://elkafi-games-default-rtdb.firebaseio.com';
 const sdk = window.ElKafiPlaySDK || null;
 const pid = localStorage.getItem('ekg_pvp_pid') || ('p_' + Math.random().toString(36).slice(2,10));
 localStorage.setItem('ekg_pvp_pid', pid);
-let online=false, code=null, role='h', pollT=null, sse=null, hs=0, gs=0, turn='h', winner=null, board=[];
+let online=false, code=null, role='h', pollT=null, sse=null, sseOk=false, hs=0, gs=0, turn='h', winner=null, board=[];
+let syncTimer=null, lastD1Sync=0;
 const arena = document.getElementById('arena');
 if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
 
@@ -82,11 +83,20 @@ function updateHud(){
     document.getElementById('statusPill').textContent = online ? (turn===role ? 'دورك الآن' : 'بانتظار الخصم...') : (CFG.icon+' '+CFG.title);
   }
 }
-async function sync(extra){
+function sync(extra, immediate){
   if(!online||!code) return;
-  const payload = Object.assign({gameId:CFG.id,hostScore:hs,guestScore:gs,turn,winner,updatedAt:Date.now()},extra||{});
-  fetch(RTDB_URL+'/rooms/'+code+'.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
-  fetch('/api/pvp/room/'+code+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+  const sendNow = () => {
+    const payload = Object.assign({gameId:CFG.id,hostScore:hs,guestScore:gs,turn,winner,updatedAt:Date.now()},extra||{});
+    fetch(RTDB_URL+'/rooms/'+code+'.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+    const now = Date.now();
+    if(immediate || winner || now - lastD1Sync > 2000){
+      lastD1Sync = now;
+      fetch('/api/pvp/room/'+code+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+    }
+  };
+  if(immediate || winner){ clearTimeout(syncTimer); syncTimer=null; sendNow(); return; }
+  if(syncTimer) return;
+  syncTimer = setTimeout(()=>{ syncTimer=null; sendNow(); }, 180);
 }
 function showEnd(won){
   const adHtml = won ? '' : '<div class="adbox"><div style="margin-bottom:6px">خسرت الجولة! شاهد إعلاناً لاسترداد 5 كوينز 😅</div><a href="'+DIRECT_AD+'" target="_blank" rel="noopener noreferrer" class="btn">▶ فتح الإعلان واسترداد 5 كوينز</a></div>';
@@ -221,26 +231,35 @@ function applyRemoteState(r){
   if(r.guestScore!==undefined) gs=r.guestScore; else if(r.guest_score!==undefined) gs=r.guest_score;
   if(r.turn) turn=r.turn;
   if(r.winner!==undefined) winner=r.winner||null;
-  if(r.state&&Array.isArray(r.state.board)) board=r.state.board;
+  let boardChanged = false;
+  if(r.state&&Array.isArray(r.state.board)){
+    if(r.state.board.join(',') !== board.join(',')){ board=r.state.board; boardChanged=true; }
+  }
   updateHud();
   if(winner) showEnd(winner===role);
+  else if(boardChanged && ['xo','xo5','c4','dots','gomoku','checkers','othello','battleship','nim','hex'].includes(CFG.mode)) renderBoardGame();
 }
 function poll(){
   clearInterval(pollT);
+  sseOk = false;
   if(sse){ try{sse.close();}catch(_){} sse=null; }
   if(window.EventSource && code){
     try{
       sse = new EventSource(RTDB_URL+'/rooms/'+code+'.json');
+      sse.onopen = function(){ sseOk = true; };
+      sse.onerror = function(){ sseOk = false; };
       sse.addEventListener('put', function(ev){
+        sseOk = true;
         try{ const d=JSON.parse(ev.data); if(d&&d.data) applyRemoteState(d.data); }catch(_){}
       });
       sse.addEventListener('patch', function(ev){
+        sseOk = true;
         try{ const d=JSON.parse(ev.data); if(d&&d.data) applyRemoteState(d.data); }catch(_){}
       });
     }catch(_){}
   }
   pollT=setInterval(async()=>{
-    if(!online||!code) return;
+    if(!online||!code||sseOk) return;
     try{
       const d=await (await fetch('/api/pvp/room/'+code)).json();
       if(d&&d.room) applyRemoteState(d.room);
