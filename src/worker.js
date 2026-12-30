@@ -2573,12 +2573,22 @@ self.addEventListener('fetch', (e) => {
       if (!u) return err('auth_required', 'سجّل الدخول لتقييم اللعبة', 401);
       const b = await readJson(req);
       const stars = Math.min(5, Math.max(1, Math.round(Number(b?.stars || 5))));
-      await env.DB.batch([
-        env.DB.prepare(`INSERT OR REPLACE INTO game_ratings (user_id, game_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?)`).bind(u.id, rateM[1], stars, String(b?.comment || '').trim().slice(0, 300), nowSec()),
-        env.DB.prepare('UPDATE users SET xp = xp + 5 WHERE id = ?').bind(u.id)
-      ]);
-      await invalidateCatalogCache(env);
-      await evaluateUserAchievements(env, u.id);
+      const comment = String(b?.comment || '').trim().slice(0, 300);
+      const ts = nowSec();
+      try {
+        await env.DB.batch([
+          env.DB.prepare(`INSERT OR REPLACE INTO game_ratings (user_id, game_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?)`).bind(u.id, rateM[1], stars, comment, ts),
+          env.DB.prepare('UPDATE users SET xp = COALESCE(xp, 0) + 5 WHERE id = ?').bind(u.id)
+        ]);
+      } catch (e) {
+        try {
+          await env.DB.prepare(`INSERT OR REPLACE INTO game_ratings (user_id, game_id, stars, comment, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(u.id, rateM[1], stars, comment, ts).run();
+        } catch (e2) {
+          return err('rating_failed', 'تعذر حفظ التقييم: ' + String(e?.message || e2?.message || '').slice(0, 120), 400);
+        }
+      }
+      await invalidateCatalogCache(env).catch(() => {});
+      await evaluateUserAchievements(env, u.id).catch(() => {});
       return json({ ok: true });
     }
     if (rateM && method === 'DELETE') {
