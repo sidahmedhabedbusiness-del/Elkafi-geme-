@@ -65,10 +65,11 @@ export function renderPvpGameHtml(meta) {
 <script>
 const CFG = ${cfg};
 const DIRECT_AD = 'https://hai8g.com/4/12599444';
+const RTDB_URL = 'https://elkafi-games-default-rtdb.firebaseio.com';
 const sdk = window.ElKafiPlaySDK || null;
 const pid = localStorage.getItem('ekg_pvp_pid') || ('p_' + Math.random().toString(36).slice(2,10));
 localStorage.setItem('ekg_pvp_pid', pid);
-let online=false, code=null, role='h', pollT=null, hs=0, gs=0, turn='h', winner=null, board=[];
+let online=false, code=null, role='h', pollT=null, sse=null, hs=0, gs=0, turn='h', winner=null, board=[];
 const arena = document.getElementById('arena');
 if(sdk){ sdk.game.loadingStart(); sdk.init().then(()=>sdk.game.loadingFinished()); }
 
@@ -83,7 +84,9 @@ function updateHud(){
 }
 async function sync(extra){
   if(!online||!code) return;
-  await fetch('/api/pvp/room/'+code+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({hostScore:hs,guestScore:gs,turn,winner},extra||{}))}).catch(()=>{});
+  const payload = Object.assign({gameId:CFG.id,hostScore:hs,guestScore:gs,turn,winner,updatedAt:Date.now()},extra||{});
+  fetch(RTDB_URL+'/rooms/'+code+'.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+  fetch('/api/pvp/room/'+code+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
 }
 function showEnd(won){
   const adHtml = won ? '' : '<div class="adbox"><div style="margin-bottom:6px">خسرت الجولة! شاهد إعلاناً لاسترداد 5 كوينز 😅</div><a href="'+DIRECT_AD+'" target="_blank" rel="noopener noreferrer" class="btn">▶ فتح الإعلان واسترداد 5 كوينز</a></div>';
@@ -212,20 +215,37 @@ function startGame(){
   else renderQuizGame();
 }
 
+function applyRemoteState(r){
+  if(!r||typeof r!=='object') return;
+  if(r.hostScore!==undefined) hs=r.hostScore; else if(r.host_score!==undefined) hs=r.host_score;
+  if(r.guestScore!==undefined) gs=r.guestScore; else if(r.guest_score!==undefined) gs=r.guest_score;
+  if(r.turn) turn=r.turn;
+  if(r.winner!==undefined) winner=r.winner||null;
+  if(r.state&&Array.isArray(r.state.board)) board=r.state.board;
+  updateHud();
+  if(winner) showEnd(winner===role);
+}
 function poll(){
   clearInterval(pollT);
+  if(sse){ try{sse.close();}catch(_){} sse=null; }
+  if(window.EventSource && code){
+    try{
+      sse = new EventSource(RTDB_URL+'/rooms/'+code+'.json');
+      sse.addEventListener('put', function(ev){
+        try{ const d=JSON.parse(ev.data); if(d&&d.data) applyRemoteState(d.data); }catch(_){}
+      });
+      sse.addEventListener('patch', function(ev){
+        try{ const d=JSON.parse(ev.data); if(d&&d.data) applyRemoteState(d.data); }catch(_){}
+      });
+    }catch(_){}
+  }
   pollT=setInterval(async()=>{
     if(!online||!code) return;
     try{
       const d=await (await fetch('/api/pvp/room/'+code)).json();
-      if(d&&d.room){
-        hs=d.room.host_score||0; gs=d.room.guest_score||0; turn=d.room.turn||'h'; winner=d.room.winner||null;
-        if(d.room.state&&Array.isArray(d.room.state.board)) board=d.room.state.board;
-        updateHud();
-        if(winner) showEnd(winner===role);
-      }
+      if(d&&d.room) applyRemoteState(d.room);
     }catch(_){}
-  },1500);
+  },3000);
 }
 
 document.getElementById('createBtn').onclick=async()=>{
