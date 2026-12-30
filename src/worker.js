@@ -13,6 +13,7 @@ import { renderLegalPage } from './pages/legal.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 import { BUILTIN_GAMES, getBuiltinGame, getBuiltinGameHtml, getBuiltinCoverSvg } from './builtin-games.js';
 import { APP_ADS_TXT } from './app-ads.js';
+import { getExternalCatalogGames, getExternalGameById } from './external-games.js';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = 'ekg_session';
@@ -2406,8 +2407,9 @@ self.addEventListener('fetch', (e) => {
       const sort = url.searchParams.get('sort') || 'popular';
       if ((!cat || cat === 'all') && !q && sort === 'popular') {
         const cached = await getCachedLiveCatalog(env);
+        const extGames = await getExternalCatalogGames(env, getSetting);
         const existingIds = new Set((cached.games || []).map((g) => g.slug || g.id));
-        const merged = [...(cached.games || []), ...BUILTIN_GAMES.filter((g) => !existingIds.has(g.id))];
+        const merged = [...(cached.games || []), ...BUILTIN_GAMES.filter((g) => !existingIds.has(g.id)), ...extGames];
         if (u) {
           const favSet = await getUserFavoriteSet(env, u.id);
           return json({
@@ -2462,7 +2464,7 @@ self.addEventListener('fetch', (e) => {
          WHERE (g.id = ? OR g.slug = ?) AND g.status = 'live' LIMIT 1`
       ).bind(idOrSlug, idOrSlug).first();
       if (!g) {
-        const bg = getBuiltinGame(idOrSlug);
+        const bg = getBuiltinGame(idOrSlug) || await getExternalGameById(env, getSetting, idOrSlug);
         if (bg) return json({ game: { ...bg, is_fav: 0 } });
         return err('not_found', 'اللعبة غير موجودة أو غير منشورة', 404);
       }
@@ -2750,6 +2752,17 @@ self.addEventListener('fetch', (e) => {
             game: bg,
             unlocked: [],
             iframeUrl: `${portalOrigin}/builtin/${encodeURIComponent(bg.slug)}?portal=${encodeURIComponent(portalOrigin)}&sid=${bsid}&gid=${encodeURIComponent(bg.id)}`
+          });
+        }
+        const eg = await getExternalGameById(env, getSetting, sm[1]);
+        if (eg) {
+          return json({
+            sessionId: `ext-${uid()}`,
+            gameId: eg.id,
+            titleAr: eg.title_ar,
+            game: eg,
+            unlocked: [],
+            iframeUrl: eg.iframe_url
           });
         }
         return err('not_found', 'اللعبة غير متاحة حالياً', 404);
