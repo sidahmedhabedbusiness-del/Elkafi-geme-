@@ -530,6 +530,9 @@ export function renderAdminPage() {
                   <div class="field"><label>بوت تسجيل الدخول — اسم المستخدم (بدون @)</label><input class="input" id="setTgLoginUser" dir="ltr" placeholder="elkafi_admin_bot" /></div>
                   <div class="field"><label>بوت تسجيل الدخول — Token</label><input class="input" id="setTgLoginToken" dir="ltr" type="password" autocomplete="off" placeholder="123456:ABC..." /></div>
                 </div>
+                <div style="margin-top:8px;">
+                  <button type="button" class="btn btn-soft btn-sm" id="testStarsBtn" onclick="(async()=>{const b=document.getElementById('testStarsBtn');b.disabled=true;try{const r=await fetch('/api/shop/stars-invoice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({packId:'pack_50'})});const d=await r.json();if(!r.ok||!d.invoiceUrl)throw new Error((d.error&&d.error.message)||'فشل إنشاء الفاتورة');if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openInvoice){Telegram.WebApp.openInvoice(d.invoiceUrl);}else{window.open(d.invoiceUrl,'_blank','noopener');}}catch(e){alert(e.message||'تعذّر إنشاء الفاتورة');}finally{b.disabled=false;}})()">⭐ تجربة الدفع بنجوم تلجرام (50 كوينز = 25 ⭐)</button>
+                </div>
                 <div class="field"><label>Google Client ID (لتسجيل الدخول بحساب Google)</label><input class="input" id="setGoogleClientId" dir="ltr" placeholder="1234567890-xxxx.apps.googleusercontent.com" /></div>
                 <div class="grid-2">
                   <div class="field"><label>Resend API Key (لإرسال روابط التفعيل والحذف بالإيميل)</label><input class="input" id="setResendKey" dir="ltr" type="password" autocomplete="off" placeholder="re_..." /></div>
