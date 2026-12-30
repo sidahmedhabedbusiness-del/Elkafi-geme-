@@ -70,6 +70,11 @@ export function renderHomePage() {
       <button class="chip" type="button" data-cat="fav" id="favChip" style="display:none;">المفضلة</button>
     </div>
 
+    <div class="ad-clean" style="margin:10px 0 12px;padding:8px;justify-content:center;flex-direction:column;gap:4px;">
+      <span style="font-size:10px;color:var(--muted);opacity:.7;">إعلان</span>
+      <iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" loading="lazy" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe>
+    </div>
+
     <div class="sec-head" id="gamesHead" style="display:none;">
       <h2>الألعاب</h2>
       <select class="select" id="sortSelect" style="width:auto;padding:5px 10px;font-size:12px;border-radius:10px;">

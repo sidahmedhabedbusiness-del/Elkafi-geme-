@@ -119,6 +119,11 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
       <button class="btn btn-soft btn-sm" type="button" id="challengeOpenBtn">تحدي</button>
     </div>
 
+    <div style="margin:12px 0;padding:8px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);text-align:center;">
+      <div style="font-size:10px;color:var(--muted);opacity:.7;margin-bottom:4px;">إعلان</div>
+      <iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" loading="lazy" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe>
+    </div>
+
     <div class="tabs" id="playTabs" style="margin-top:8px;">
       <button class="tab-btn active" type="button" data-tab="about">عن اللعبة</button>
       <button class="tab-btn" type="button" data-tab="lb">الصدارة</button>
