@@ -6,6 +6,7 @@ import app.elkafi.games.data.ElkafiNotifyWorker
 import app.elkafi.games.data.GameDownloader
 import app.elkafi.games.data.LocalStore
 import app.elkafi.games.data.NotificationHelper
+import com.wortise.ads.WortiseSdk
 
 class ElkafiApp : Application() {
     lateinit var store: LocalStore
@@ -23,6 +24,9 @@ class ElkafiApp : Application() {
         NotificationHelper.ensureChannels(this)
         if (store.notificationsEnabled) {
             ElkafiNotifyWorker.schedule(this)
+        }
+        runCatching {
+            WortiseSdk.initialize(this, BuildConfig.WORTISE_APP_ID)
         }
     }
 }

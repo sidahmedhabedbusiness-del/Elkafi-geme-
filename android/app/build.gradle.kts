@@ -16,6 +16,8 @@ android {
 
         buildConfigField("String", "API_BASE", "\"https://games.elkafi.app\"")
         buildConfigField("String", "PLAY_ORIGIN", "\"https://play.elkafi.app\"")
+        buildConfigField("String", "WORTISE_APP_ID", "\"82a08aaa-bcad-469c-8e10-69f6c63dc316\"")
+        buildConfigField("String", "WORTISE_AD_UNIT_ID", "\"c0deb1ee-3168-41e6-bdb8-8fa65c5924fb\"")
 
         vectorDrawables {
             useSupportLibrary = true
@@ -94,4 +96,5 @@ dependencies {
     implementation("androidx.credentials:credentials:1.2.2")
     implementation("androidx.credentials:credentials-play-services-auth:1.2.2")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.wortise:android-sdk:1.6.1")
 }
