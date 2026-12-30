@@ -829,12 +829,58 @@ export default {
           return new Response('Forbidden', { status: 403 });
         }
         const upd = await readJson(req);
+        const token = await getSetting(env, 'telegram_bot_token', '');
+        if (!isValidTgToken(token)) return json({ ok: true });
+
+        // Telegram Stars (XTR): answer pre-checkout query
+        if (upd?.pre_checkout_query?.id) {
+          await tgApi(token, 'answerPreCheckoutQuery', {
+            pre_checkout_query_id: upd.pre_checkout_query.id,
+            ok: true
+          });
+          return json({ ok: true });
+        }
+        // Telegram Stars (XTR): credit coins on successful payment
+        const sp = upd?.message?.successful_payment;
+        if (sp && sp.currency === 'XTR' && sp.invoice_payload) {
+          try {
+            const p = JSON.parse(sp.invoice_payload);
+            const coins = Math.floor(Number(p?.coins || 0));
+            const targetUserId = String(p?.userId || '').trim();
+            const chargeId = String(sp.telegram_payment_charge_id || uid()).slice(0, 120);
+            if (p?.kind === 'stars_coins' && targetUserId && coins > 0) {
+              const dup = await env.DB.prepare('SELECT id FROM coin_transactions WHERE ref_id = ? LIMIT 1').bind(chargeId).first().catch(() => null);
+              if (!dup) {
+                const tsNow = nowSec();
+                await env.DB.batch([
+                  env.DB.prepare(
+                    `INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at)
+                     VALUES (?, ?, ?, ?)
+                     ON CONFLICT(user_id) DO UPDATE SET
+                       coins_balance = coins_balance + excluded.coins_balance,
+                       total_earned = total_earned + excluded.total_earned,
+                       updated_at = excluded.updated_at`
+                  ).bind(targetUserId, coins, coins, tsNow),
+                  env.DB.prepare(
+                    `INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at)
+                     VALUES (?, ?, ?, 'stars_purchase', ?, ?, ?)`
+                  ).bind(uid(), targetUserId, coins, chargeId, `شراء ${coins} كوينز عبر نجوم تلجرام (${sp.total_amount} ⭐)`, tsNow)
+                ]);
+                await tgApi(token, 'sendMessage', {
+                  chat_id: upd.message.chat.id,
+                  text: `✅ <b>تم الدفع بنجاح!</b>\nتمت إضافة <b>+${coins} كوينز</b> إلى محفظتك في الكافي للألعاب. استمتع باللعب! 🎮`,
+                  parse_mode: 'HTML'
+                });
+              }
+            }
+          } catch {}
+          return json({ ok: true });
+        }
+
         const msg = upd?.message || upd?.edited_message;
         const chatId = msg?.chat?.id;
         const rawText = String(msg?.text || '').trim();
         if (!chatId || !rawText) return json({ ok: true });
-        const token = await getSetting(env, 'telegram_bot_token', '');
-        if (!isValidTgToken(token)) return json({ ok: true });
         const cmd = rawText.split(/\s+/)[0].split('@')[0].toLowerCase();
         const ts = nowSec();
 
@@ -1313,6 +1359,38 @@ self.addEventListener('fetch', (e) => {
       }
       const { token, cookie } = await createSessionToken(u.id, req, env);
       return json({ user: formatUser(u, env), token }, 200, { 'Set-Cookie': cookie });
+    }
+
+    // TELEGRAM STARS (XTR) SHOP PACKS & INVOICE
+    const STARS_PACKS = [
+      { id: 'pack_50',  coins: 50,  stars: 25,  title: '50 كوينز',  badge: 'مبتدئ' },
+      { id: 'pack_150', coins: 150, stars: 70,  title: '150 كوينز', badge: 'الأكثر طلباً' },
+      { id: 'pack_500', coins: 500, stars: 200, title: '500 كوينز', badge: 'أفضل قيمة' }
+    ];
+    if (path === '/api/shop/stars-packs' && method === 'GET') {
+      return json({ ok: true, packs: STARS_PACKS });
+    }
+    if (path === '/api/shop/stars-invoice' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً لشراء الكوينز', 401);
+      const b = await readJson(req);
+      const pack = STARS_PACKS.find((p) => p.id === String(b?.packId || ''));
+      if (!pack) return err('invalid_pack', 'الباقة غير صالحة', 400);
+      const token = String(await getSetting(env, 'telegram_bot_token', '')).trim();
+      if (!isValidTgToken(token)) return err('telegram_not_configured', 'بوت تلجرام غير مهيأ في لوحة الإدارة بعد', 503);
+      const payload = JSON.stringify({ kind: 'stars_coins', userId: u.id, packId: pack.id, coins: pack.coins });
+      const invRes = await tgApi(token, 'createInvoiceLink', {
+        title: `${pack.title} — الكافي للألعاب`,
+        description: `شحن ${pack.coins} كوينز فوراً لمحفظتك في منصة الكافي للألعاب`,
+        payload,
+        provider_token: '',
+        currency: 'XTR',
+        prices: [{ label: pack.title, amount: pack.stars }]
+      });
+      if (!invRes || !invRes.ok || !invRes.result) {
+        return err('invoice_failed', 'تعذّر إنشاء فاتورة نجوم تلجرام', 502);
+      }
+      return json({ ok: true, invoiceUrl: invRes.result, pack });
     }
 
     // TELEGRAM LOGIN WIDGET SIGN-IN
