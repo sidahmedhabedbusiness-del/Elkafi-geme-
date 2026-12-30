@@ -72,7 +72,9 @@ export function renderHomePage() {
 
     <div class="ad-clean" style="margin:10px 0 12px;padding:8px;justify-content:center;flex-direction:column;gap:4px;">
       <span style="font-size:10px;color:var(--muted);opacity:.7;">إعلان</span>
-      <iframe data-aa="2467328" src="https://acceptable.a-ads.com/2467328/?size=Adaptive" title="A-ADS" loading="lazy" style="border:0;padding:0;width:100%;max-width:728px;min-height:90px;height:auto;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe>
+      <!-- BEGIN AADS AD UNIT 2467741 -->
+      <iframe data-aa="2467741" src="https://ad.a-ads.com/2467741/?size=300x250" title="A-ADS" loading="lazy" style="border:0;padding:0;width:300px;height:250px;overflow:hidden;display:block;margin:auto;border-radius:8px;"></iframe>
+      <!-- END AADS AD UNIT 2467741 -->
     </div>
 
     <div class="sec-head" id="gamesHead" style="display:none;">
