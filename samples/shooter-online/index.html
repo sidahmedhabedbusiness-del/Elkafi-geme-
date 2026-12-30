@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>معركة الساحة — شوتر 1v1 أونلاين</title>
+<script src="/play-sdk.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;touch-action:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#07090f;color:#f4f4f5;font-family:'Cairo',system-ui,sans-serif}
+  canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;z-index:10;gap:8px}
+  .pill{background:rgba(12,15,24,.8);border:1px solid rgba(255,255,255,.15);backdrop-filter:blur(6px);padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:800;display:flex;align-items:center;gap:6px}
+  .hpbar{width:68px;height:8px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden}
+  .hpfill{height:100%;background:#22c55e;transition:width .1s}
+  .hpfill.opp{background:#ef4444}
+  .room-bar{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:10;background:rgba(12,15,24,.85);border:1px solid rgba(251,191,36,.4);border-radius:999px;padding:4px 12px;font-size:11.5px;display:flex;align-items:center;gap:8px}
+  .hidden{display:none!important}
+  .ov{position:fixed;inset:0;z-index:20;background:rgba(7,9,15,.88);backdrop-filter:blur(8px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+  .title{font-size:30px;font-weight:900;background:linear-gradient(135deg,#38bdf8,#f43f5e);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .btn{border:none;cursor:pointer;font-family:inherit;padding:11px 22px;border-radius:12px;font-size:14.5px;font-weight:800;background:linear-gradient(135deg,#0ea5e9,#e11d48);color:#fff;box-shadow:0 8px 24px rgba(225,29,72,.3)}
+  .btn.sec{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.2);box-shadow:none}
+  .inp{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:9px 12px;color:#fff;font-family:inherit;font-size:14px;text-align:center;width:150px;letter-spacing:2px;text-transform:uppercase}
+  .joy{position:fixed;bottom:18px;right:18px;width:96px;height:96px;border-radius:50%;border:2px solid rgba(56,189,248,.35);background:rgba(15,23,42,.4);z-index:12;display:none}
+  .knob{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(56,189,248,.7)}
+  .firebtn{position:fixed;bottom:26px;left:22px;width:78px;height:78px;border-radius:50%;border:2px solid rgba(244,63,94,.6);background:rgba(225,29,72,.35);color:#fff;font-weight:900;font-size:13px;z-index:12;display:none;align-items:center;justify-content:center}
+  @media (pointer:coarse){.joy,.firebtn{display:flex}}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="pill">أنت <div class="hpbar"><div class="hpfill" id="myHp" style="width:100%"></div></div> <span id="mySc">0</span></div>
+  <div class="pill">الخصم <div class="hpbar"><div class="hpfill opp" id="opHp" style="width:100%"></div></div> <span id="opSc">0</span></div>
+</div>
+<div class="room-bar hidden" id="roomBar">
+  <span>الغرفة: <b id="codeTxt" style="color:#fbbf24;letter-spacing:2px"></b></span>
+  <button class="btn sec" style="padding:2px 8px;font-size:11px" id="copyBtn">نسخ</button>
+</div>
+<canvas id="c"></canvas>
+<div class="joy" id="joy"><div class="knob" id="knob"></div></div>
+<button class="firebtn" id="fireBtn">إطلاق</button>
+
+<div class="ov" id="menu">
+  <div class="title">🎯 معركة الساحة 1v1</div>
+  <div style="color:#a1a1aa;font-size:13px;max-width:300px">شوتر أونلاين مباشر 1v1 — تحدَّ صديقك بكود غرفة أو تدرب ضد الذكاء الاصطناعي!</div>
+  <button class="btn" style="width:240px" id="createBtn">🌐 إنشاء غرفة أونلاين</button>
+  <div style="display:flex;gap:6px">
+    <input class="inp" id="joinInp" placeholder="كود الغرفة" maxlength="8" />
+    <button class="btn sec" id="joinBtn">انضمام</button>
+  </div>
+  <button class="btn sec" style="width:240px" id="botBtn">🤖 تدريب ضد البوت</button>
+</div>
+
+<div class="ov hidden" id="overOv">
+  <div class="title" id="overTitle">انتهت الجولة!</div>
+  <div style="font-size:15px;color:#cbd5e1" id="overSub"></div>
+  <button class="btn" id="rematchBtn">جولة جديدة</button>
+  <button class="btn sec" id="menuBtn">القائمة</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const RTDB = 'https://elkafi-games-default-rtdb.firebaseio.com';
+  const sdk = window.ElKafiPlaySDK || null;
+  if (sdk) { sdk.game.loadingStart(); sdk.init().then(() => sdk.game.loadingFinished()); }
+
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  const AW = 800, AH = 520; // Logical arena
+  let W = 0, H = 0, scale = 1, ox = 0, oy = 0;
+  function resize() {
+    W = c.width = window.innerWidth; H = c.height = window.innerHeight;
+    scale = Math.min(W / AW, H / AH);
+    ox = (W - AW * scale) / 2; oy = (H - AH * scale) / 2;
+  }
+  window.addEventListener('resize', resize); resize();
+
+  const walls = [
+    { x: 200, y: 120, w: 30, h: 120 },
+    { x: 570, y: 280, w: 30, h: 120 },
+    { x: 350, y: 235, w: 100, h: 36 }
+  ];
+
+  const pid = localStorage.getItem('ekg_sh_pid') || ('s_' + Math.random().toString(36).slice(2, 9));
+  localStorage.setItem('ekg_sh_pid', pid);
+  let mode = 'menu', online = false, role = 'h', code = null, sse = null;
+  let muted = false, audioCtx = null;
+  let myScore = 0, opScore = 0, lastSync = 0, lastShot = 0, botShot = 0;
+  let me = { x: 110, y: 260, a: 0, hp: 100 };
+  let opp = { x: 690, y: 260, a: Math.PI, hp: 100 };
+  let bullets = [], particles = [], medkit = { x: 400, y: 110, alive: true, t: 0 };
+  const keys = {};
+  let joyVec = { x: 0, y: 0 }, touchFire = false, mouse = { x: 400, y: 260, down: false };
+
+  function beep(freq, dur = 0.06, type = 'square') {
+    if (muted || (sdk && sdk.game.isMuted())) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.05, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch (_) {}
+  }
+
+  function burst(x, y, color, n = 10) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 140;
+      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.35, color });
+    }
+  }
+
+  function hitWall(x, y, r) {
+    if (x < r || x > AW - r || y < r || y > AH - r) return true;
+    return walls.some(w => x + r > w.x && x - r < w.x + w.w && y + r > w.y && y - r < w.y + w.h);
+  }
+
+  function shoot(from, owner) {
+    const now = performance.now();
+    if (owner === 'me' && now - lastShot < 200) return;
+    if (owner === 'me') lastShot = now;
+    const sp = 560;
+    bullets.push({ x: from.x + Math.cos(from.a) * 20, y: from.y + Math.sin(from.a) * 20, vx: Math.cos(from.a) * sp, vy: Math.sin(from.a) * sp, owner });
+    if (owner === 'me') {
+      beep(520, 0.05);
+      if (online && code) {
+        fetch(RTDB + '/rooms/' + code + '/shot_' + role + '.json', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ x: Math.round(from.x), y: Math.round(from.y), a: Number(from.a.toFixed(2)), t: Date.now() })
+        }).catch(() => {});
+      }
+    }
+  }
+
+  function resetRound() {
+    me = { x: role === 'h' ? 110 : 690, y: 260, a: role === 'h' ? 0 : Math.PI, hp: 100 };
+    opp = { x: role === 'h' ? 690 : 110, y: 260, a: role === 'h' ? Math.PI : 0, hp: 100 };
+    bullets = []; particles = [];
+    document.getElementById('overOv').classList.add('hidden');
+    document.getElementById('menu').classList.add('hidden');
+    mode = 'play';
+    if (sdk) sdk.game.gameplayStart();
+  }
+
+  function endMatch(won) {
+    mode = 'over';
+    document.getElementById('overTitle').textContent = won ? '🏆 انتصرت في المعركة!' : '💀 هُزمت هذه الجولة!';
+    document.getElementById('overSub').textContent = 'أنت: ' + myScore + ' — الخصم: ' + opScore;
+    document.getElementById('overOv').classList.remove('hidden');
+    if (won && sdk) { sdk.game.happyTime(1); sdk.score.submit(myScore * 10 + 20).catch(() => {}); }
+  }
+
+  function listenOnline() {
+    if (sse) { try { sse.close(); } catch (_) {} sse = null; }
+    const other = role === 'h' ? 'g' : 'h';
+    sse = new EventSource(RTDB + '/rooms/' + code + '.json');
+    sse.addEventListener('put', ev => {
+      try {
+        const d = JSON.parse(ev.data); if (!d || !d.data) return;
+        const p = d.path || '/';
+        if (p === '/' && d.data[other]) Object.assign(opp, d.data[other]);
+        if (p === '/' + other) Object.assign(opp, d.data);
+        if (p === '/shot_' + other && d.data.t) shoot({ x: d.data.x, y: d.data.y, a: d.data.a }, 'opp');
+      } catch (_) {}
+    });
+    sse.addEventListener('patch', ev => {
+      try {
+        const d = JSON.parse(ev.data); if (!d || !d.data) return;
+        if (d.data[other]) Object.assign(opp, d.data[other]);
+      } catch (_) {}
+    });
+  }
+
+  // Controls
+  window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+  c.addEventListener('pointermove', e => {
+    mouse.x = (e.clientX - ox) / scale; mouse.y = (e.clientY - oy) / scale;
+  });
+  c.addEventListener('pointerdown', e => {
+    mouse.x = (e.clientX - ox) / scale; mouse.y = (e.clientY - oy) / scale;
+    mouse.down = true;
+  });
+  window.addEventListener('pointerup', () => { mouse.down = false; });
+
+  // Mobile joystick
+  const joy = document.getElementById('joy'), knob = document.getElementById('knob');
+  joy.addEventListener('touchmove', e => {
+    const t = e.touches[0], r = joy.getBoundingClientRect();
+    let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy) || 1, m = Math.min(32, len);
+    dx = (dx / len) * m; dy = (dy / len) * m;
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    joyVec = { x: dx / 32, y: dy / 32 };
+  });
+  joy.addEventListener('touchend', () => { knob.style.transform = ''; joyVec = { x: 0, y: 0 }; });
+  const fb = document.getElementById('fireBtn');
+  fb.addEventListener('touchstart', e => { e.preventDefault(); touchFire = true; });
+  fb.addEventListener('touchend', () => { touchFire = false; });
+
+  document.getElementById('botBtn').onclick = () => { online = false; role = 'h'; myScore = 0; opScore = 0; document.getElementById('roomBar').classList.add('hidden'); resetRound(); };
+  document.getElementById('createBtn').onclick = () => {
+    online = true; role = 'h'; code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    myScore = 0; opScore = 0;
+    document.getElementById('codeTxt').textContent = code;
+    document.getElementById('roomBar').classList.remove('hidden');
+    fetch(RTDB + '/rooms/' + code + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: 'shooter-online', h: me, createdAt: Date.now() }) }).catch(() => {});
+    listenOnline(); resetRound();
+  };
+  document.getElementById('joinBtn').onclick = () => {
+    const val = (document.getElementById('joinInp').value || '').trim().toUpperCase();
+    if (!val) return;
+    online = true; role = 'g'; code = val; myScore = 0; opScore = 0;
+    document.getElementById('codeTxt').textContent = code;
+    document.getElementById('roomBar').classList.remove('hidden');
+    listenOnline(); resetRound();
+  };
+  document.getElementById('copyBtn').onclick = () => {
+    if (navigator.clipboard) navigator.clipboard.writeText('تحدّاني في شوتر 1v1 على الكافي للألعاب! كود الغرفة: ' + code);
+  };
+  document.getElementById('rematchBtn').onclick = resetRound;
+  document.getElementById('menuBtn').onclick = () => { mode = 'menu'; document.getElementById('overOv').classList.add('hidden'); document.getElementById('menu').classList.remove('hidden'); };
+
+  let lastTs = 0;
+  function step(dt) {
+    if (mode !== 'play') return;
+    let vx = joyVec.x, vy = joyVec.y;
+    if (keys['w'] || keys['arrowup']) vy -= 1;
+    if (keys['s'] || keys['arrowdown']) vy += 1;
+    if (keys['a'] || keys['arrowleft']) vx -= 1;
+    if (keys['d'] || keys['arrowright']) vx += 1;
+    const mag = Math.hypot(vx, vy); if (mag > 1) { vx /= mag; vy /= mag; }
+    const sp = 230;
+    const nx = me.x + vx * sp * dt, ny = me.y + vy * sp * dt;
+    if (!hitWall(nx, me.y, 16)) me.x = nx;
+    if (!hitWall(me.x, ny, 16)) me.y = ny;
+
+    // Aim toward opponent on touch or mouse on desktop
+    if (touchFire) me.a = Math.atan2(opp.y - me.y, opp.x - me.x);
+    else me.a = Math.atan2(mouse.y - me.y, mouse.x - me.x);
+
+    if (mouse.down || touchFire || keys[' ']) shoot(me, 'me');
+
+    // Medkit pickup
+    if (medkit.alive && Math.hypot(me.x - medkit.x, me.y - medkit.y) < 28) {
+      me.hp = Math.min(100, me.hp + 30); medkit.alive = false; medkit.t = 8; beep(780, 0.1, 'sine');
+    } else if (!medkit.alive) {
+      medkit.t -= dt; if (medkit.t <= 0) { medkit.alive = true; medkit.x = 260 + Math.random() * 280; medkit.y = 80 + Math.random() * 360; }
+    }
+
+    // Practice Bot AI when offline
+    if (!online) {
+      const ang = Math.atan2(me.y - opp.y, me.x - opp.x);
+      opp.a = ang;
+      const d = Math.hypot(me.x - opp.x, me.y - opp.y);
+      const bx = opp.x + Math.cos(ang + (d < 160 ? Math.PI : 0.35)) * 120 * dt;
+      const by = opp.y + Math.sin(ang + (d < 160 ? Math.PI : 0.35)) * 120 * dt;
+      if (!hitWall(bx, opp.y, 16)) opp.x = bx;
+      if (!hitWall(opp.x, by, 16)) opp.y = by;
+      botShot -= dt;
+      if (botShot <= 0) { shoot(opp, 'opp'); botShot = 0.72; }
+    } else if (performance.now() - lastSync > 120) {
+      lastSync = performance.now();
+      fetch(RTDB + '/rooms/' + code + '/' + role + '.json', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ x: Math.round(me.x), y: Math.round(me.y), a: Number(me.a.toFixed(2)), hp: me.hp })
+      }).catch(() => {});
+    }
+
+    // Bullets
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (hitWall(b.x, b.y, 4)) { burst(b.x, b.y, '#94a3b8', 5); bullets.splice(i, 1); continue; }
+      if (b.owner === 'me' && Math.hypot(b.x - opp.x, b.y - opp.y) < 20) {
+        burst(opp.x, opp.y, '#ef4444', 10); bullets.splice(i, 1);
+        if (!online) {
+          opp.hp -= 15;
+          if (opp.hp <= 0) { myScore++; endMatch(true); }
+        }
+        continue;
+      }
+      if (b.owner === 'opp' && Math.hypot(b.x - me.x, b.y - me.y) < 20) {
+        burst(me.x, me.y, '#38bdf8', 10); bullets.splice(i, 1);
+        me.hp -= 15; beep(180, 0.1, 'sawtooth');
+        if (sdk) sdk.ui.vibrate(25);
+        if (me.hp <= 0) { opScore++; endMatch(false); }
+      }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    document.getElementById('myHp').style.width = Math.max(0, me.hp) + '%';
+    document.getElementById('opHp').style.width = Math.max(0, opp.hp) + '%';
+    document.getElementById('mySc').textContent = myScore;
+    document.getElementById('opSc').textContent = opScore;
+  }
+
+  function drawTank(p, color) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+    ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(6, -3.5, 16, 7);
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#07090f'; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.translate(ox, oy); ctx.scale(scale, scale);
+
+    // Arena floor & grid
+    ctx.fillStyle = '#0e1320'; ctx.fillRect(0, 0, AW, AH);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    for (let x = 0; x <= AW; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, AH); ctx.stroke(); }
+    for (let y = 0; y <= AH; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(AW, y); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(56,189,248,0.45)'; ctx.lineWidth = 3; ctx.strokeRect(0, 0, AW, AH);
+
+    // Walls
+    ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5;
+    for (const w of walls) { ctx.fillRect(w.x, w.y, w.w, w.h); ctx.strokeRect(w.x, w.y, w.w, w.h); }
+
+    // Medkit
+    if (medkit.alive) {
+      ctx.fillStyle = '#22c55e'; ctx.fillRect(medkit.x - 10, medkit.y - 10, 20, 20);
+      ctx.fillStyle = '#fff'; ctx.fillRect(medkit.x - 2.5, medkit.y - 7, 5, 14); ctx.fillRect(medkit.x - 7, medkit.y - 2.5, 14, 5);
+    }
+
+    drawTank(me, '#38bdf8');
+    drawTank(opp, '#f43f5e');
+
+    for (const b of bullets) {
+      ctx.fillStyle = b.owner === 'me' ? '#7dd3fc' : '#fda4af';
+      ctx.beginPath(); ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life * 2.5); ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - (lastTs || ts)) / 1000); lastTs = ts;
+    step(dt); draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
