@@ -43,7 +43,8 @@
 <div class="ov" id="menu">
   <div class="title">🎯 معركة الساحة 1v1</div>
   <div style="color:#a1a1aa;font-size:13px;max-width:300px">شوتر أونلاين مباشر 1v1 — تحدَّ صديقك بكود غرفة أو تدرب ضد الذكاء الاصطناعي!</div>
-  <button class="btn" style="width:240px" id="createBtn">🌐 إنشاء غرفة أونلاين</button>
+  <button class="btn" style="width:240px;background:linear-gradient(135deg,#22c55e,#0ea5e9)" id="groupBtn">👥 وضع جماعي (غرفة عامة)</button>
+  <button class="btn" style="width:240px" id="createBtn">🌐 إنشاء غرفة 1v1</button>
   <div style="display:flex;gap:6px">
     <input class="inp" id="joinInp" placeholder="كود الغرفة" maxlength="8" />
     <button class="btn sec" id="joinBtn">انضمام</button>
@@ -83,11 +84,14 @@
 
   const pid = localStorage.getItem('ekg_sh_pid') || ('s_' + Math.random().toString(36).slice(2, 9));
   localStorage.setItem('ekg_sh_pid', pid);
-  let mode = 'menu', online = false, role = 'h', code = null, sse = null;
+  let mode = 'menu', online = false, groupMode = false, role = 'h', code = null, sse = null;
   let muted = false, audioCtx = null;
   let myScore = 0, opScore = 0, lastSync = 0, lastShot = 0, botShot = 0;
+  const palette = ['#22c55e','#f59e0b','#a855f7','#ec4899','#14b8a6','#f43f5e','#38bdf8'];
+  const myColor = palette[Math.floor(Math.random() * palette.length)];
   let me = { x: 110, y: 260, a: 0, hp: 100 };
   let opp = { x: 690, y: 260, a: Math.PI, hp: 100 };
+  let others = {};
   let bullets = [], particles = [], medkit = { x: 400, y: 110, alive: true, t: 0 };
   const keys = {};
   let joyVec = { x: 0, y: 0 }, touchFire = false, mouse = { x: 400, y: 260, down: false };
@@ -125,7 +129,8 @@
     if (owner === 'me') {
       beep(520, 0.05);
       if (online && code) {
-        fetch(RTDB + '/rooms/' + code + '/shot_' + role + '.json', {
+        const path = groupMode ? ('/shots/' + pid + '.json') : ('/shot_' + role + '.json');
+        fetch(RTDB + '/rooms/' + code + path, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ x: Math.round(from.x), y: Math.round(from.y), a: Number(from.a.toFixed(2)), t: Date.now() })
         }).catch(() => {});
@@ -159,6 +164,16 @@
       try {
         const d = JSON.parse(ev.data); if (!d || !d.data) return;
         const p = d.path || '/';
+        if (groupMode) {
+          if (p === '/' && d.data.players) {
+            Object.entries(d.data.players).forEach(([k, v]) => { if (k !== pid && v) others[k] = v; });
+          } else if (p.startsWith('/players/')) {
+            const id = p.slice(9); if (id && id !== pid) others[id] = d.data;
+          } else if (p.startsWith('/shots/')) {
+            const id = p.slice(7); if (id && id !== pid && d.data.t) shoot({ x: d.data.x, y: d.data.y, a: d.data.a }, 'opp');
+          }
+          return;
+        }
         if (p === '/' && d.data[other]) Object.assign(opp, d.data[other]);
         if (p === '/' + other) Object.assign(opp, d.data);
         if (p === '/shot_' + other && d.data.t) shoot({ x: d.data.x, y: d.data.y, a: d.data.a }, 'opp');
@@ -167,6 +182,10 @@
     sse.addEventListener('patch', ev => {
       try {
         const d = JSON.parse(ev.data); if (!d || !d.data) return;
+        if (groupMode) {
+          if (d.data.players) Object.entries(d.data.players).forEach(([k, v]) => { if (k !== pid && v) others[k] = v; });
+          return;
+        }
         if (d.data[other]) Object.assign(opp, d.data[other]);
       } catch (_) {}
     });
@@ -199,9 +218,18 @@
   fb.addEventListener('touchstart', e => { e.preventDefault(); touchFire = true; });
   fb.addEventListener('touchend', () => { touchFire = false; });
 
-  document.getElementById('botBtn').onclick = () => { online = false; role = 'h'; myScore = 0; opScore = 0; document.getElementById('roomBar').classList.add('hidden'); resetRound(); };
+  document.getElementById('botBtn').onclick = () => { online = false; groupMode = false; role = 'h'; myScore = 0; opScore = 0; document.getElementById('roomBar').classList.add('hidden'); resetRound(); };
+  document.getElementById('groupBtn').onclick = () => {
+    online = true; groupMode = true; role = 'h'; others = {};
+    code = (document.getElementById('joinInp').value || 'ARENA1').trim().toUpperCase();
+    myScore = 0; opScore = 0;
+    document.getElementById('codeTxt').textContent = code + ' (جماعي)';
+    document.getElementById('roomBar').classList.remove('hidden');
+    me.x = 120 + Math.random() * 560; me.y = 80 + Math.random() * 360;
+    listenOnline(); resetRound();
+  };
   document.getElementById('createBtn').onclick = () => {
-    online = true; role = 'h'; code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    online = true; groupMode = false; role = 'h'; code = Math.random().toString(36).slice(2, 8).toUpperCase();
     myScore = 0; opScore = 0;
     document.getElementById('codeTxt').textContent = code;
     document.getElementById('roomBar').classList.remove('hidden');
@@ -211,7 +239,7 @@
   document.getElementById('joinBtn').onclick = () => {
     const val = (document.getElementById('joinInp').value || '').trim().toUpperCase();
     if (!val) return;
-    online = true; role = 'g'; code = val; myScore = 0; opScore = 0;
+    online = true; groupMode = false; role = 'g'; code = val; myScore = 0; opScore = 0;
     document.getElementById('codeTxt').textContent = code;
     document.getElementById('roomBar').classList.remove('hidden');
     listenOnline(); resetRound();
@@ -262,9 +290,10 @@
       if (botShot <= 0) { shoot(opp, 'opp'); botShot = 0.72; }
     } else if (performance.now() - lastSync > 120) {
       lastSync = performance.now();
-      fetch(RTDB + '/rooms/' + code + '/' + role + '.json', {
+      const path = groupMode ? ('/players/' + pid + '.json') : ('/' + role + '.json');
+      fetch(RTDB + '/rooms/' + code + path, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ x: Math.round(me.x), y: Math.round(me.y), a: Number(me.a.toFixed(2)), hp: me.hp })
+        body: JSON.stringify({ x: Math.round(me.x), y: Math.round(me.y), a: Number(me.a.toFixed(2)), hp: me.hp, c: myColor, t: Date.now() })
       }).catch(() => {});
     }
 
@@ -328,8 +357,15 @@
       ctx.fillStyle = '#fff'; ctx.fillRect(medkit.x - 2.5, medkit.y - 7, 5, 14); ctx.fillRect(medkit.x - 7, medkit.y - 2.5, 14, 5);
     }
 
-    drawTank(me, '#38bdf8');
-    drawTank(opp, '#f43f5e');
+    drawTank(me, myColor);
+    if (groupMode) {
+      const now = Date.now();
+      Object.values(others).forEach(op => {
+        if (op && (!op.t || now - op.t < 12000)) drawTank(op, op.c || '#f43f5e');
+      });
+    } else {
+      drawTank(opp, '#f43f5e');
+    }
 
     for (const b of bullets) {
       ctx.fillStyle = b.owner === 'me' ? '#7dd3fc' : '#fda4af';
