@@ -23,10 +23,10 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '', ogTitle
   ];
 
   const desktopLinks = navItems.map((n) =>
-    `<a class="nav-pill ${active === n.id ? 'active' : ''}" href="${n.href}" ${n.id === 'account' ? 'data-acc-link="1"' : ''}>${n.icon}<span>${n.label}</span></a>`
+    `<a class="nav-pill ${active === n.id ? 'active' : ''}" href="${n.href}" ${n.id === 'account' ? 'data-acc-link="1"' : ''} ${n.id === 'dev' ? 'data-dev-link="1" style="display:none;"' : ''}>${n.icon}<span>${n.label}</span></a>`
   ).join('');
   const mobileLinks = navItems.map((n) =>
-    `<a class="dock-item ${active === n.id ? 'active' : ''}" href="${n.href}" ${n.id === 'account' ? 'data-acc-link="1"' : ''}>${n.icon}<span>${n.label}</span><i class="acc-dot"></i></a>`
+    `<a class="dock-item ${active === n.id ? 'active' : ''}" href="${n.href}" ${n.id === 'account' ? 'data-acc-link="1"' : ''} ${n.id === 'dev' ? 'data-dev-link="1" style="display:none;"' : ''}>${n.icon}<span>${n.label}</span><i class="acc-dot"></i></a>`
   ).join('');
 
   return `<!DOCTYPE html>
@@ -266,7 +266,7 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   /* Floating Frosted Glass Bottom Dock */
   .mobile-dock {
     position: fixed; left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 45;
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     padding: 6px; border-radius: 20px;
     background: var(--glass); backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%);
     border: 1px solid var(--border-strong); box-shadow: var(--shadow);
@@ -402,6 +402,14 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
       window.ekgUser = d.user || null;
       if (window.ekgUser && Number(window.ekgUser.unreadNotifications || 0) > 0) {
         document.querySelectorAll('[data-acc-link]').forEach((el) => el.classList.add('has-unread'));
+      }
+      if (window.ekgUser && (
+        window.ekgUser.role === 'developer' ||
+        window.ekgUser.role === 'admin' ||
+        window.ekgUser.developer_status === 'approved' ||
+        window.ekgUser.is_developer === 1
+      )) {
+        document.querySelectorAll('[data-dev-link]').forEach((el) => { el.style.display = ''; });
       }
       return window.ekgUser;
     }).catch(() => { window.ekgUser = null; return null; });
