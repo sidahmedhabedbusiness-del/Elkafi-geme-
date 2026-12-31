@@ -266,7 +266,7 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   /* Floating Frosted Glass Bottom Dock */
   .mobile-dock {
     position: fixed; left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 45;
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 6px; border-radius: 20px;
     background: var(--glass); backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%);
     border: 1px solid var(--border-strong); box-shadow: var(--shadow);
