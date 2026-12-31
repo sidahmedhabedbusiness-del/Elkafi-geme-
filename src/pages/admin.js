@@ -1602,6 +1602,8 @@ export function renderAdminPage() {
         const f = $('adImgFile').files[0];
         if (!f) { $('adImgPrev').style.display = 'none'; return; }
         const u = URL.createObjectURL(f); $('adImgPrev').src = u; $('adImgPrev').style.display = 'block';
+        const isGif = f.type === 'image/gif' || /\.gif$/i.test(f.name || '');
+        if (isGif) return;
         try {
           const img = new Image(); img.src = u;
           await new Promise((r, j) => { img.onload = r; img.onerror = j; });
