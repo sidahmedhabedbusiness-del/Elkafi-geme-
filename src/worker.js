@@ -1447,11 +1447,9 @@ self.addEventListener('fetch', (e) => {
           u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first().catch(() => null);
           if (!u) {
             const userId = uid();
-            const salt = uid();
-            const iterations = 100000;
-            const randHash = await hashPassword(uid() + uid(), salt, iterations);
             await env.DB.batch([
-              env.DB.prepare('INSERT INTO users (id, email, password_hash, salt, iterations, display_name, role, xp, coins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 10, ?)').bind(userId, email, randHash, salt, iterations, fullName, 'player', ts),
+              env.DB.prepare('INSERT INTO users (id, email, display_name, role, xp, is_suspended, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)').bind(userId, email, fullName, 'player', ts),
+              env.DB.prepare('INSERT OR IGNORE INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, 10, 10, ?)').bind(userId, ts),
               env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(tgId),
               env.DB.prepare('INSERT INTO telegram_links (user_id, chat_id, username, linked_at) VALUES (?, ?, ?, ?)').bind(userId, tgId, tgUser, ts)
             ]);
@@ -1461,7 +1459,7 @@ self.addEventListener('fetch', (e) => {
         if (!u || u.is_suspended) return Response.redirect(`${portalOrigin}/account?tg_err=suspended`, 302);
         const { cookie } = await createSessionToken(u.id, req, env);
         return new Response(null, { status: 302, headers: { Location: `${portalOrigin}/account`, 'Set-Cookie': cookie } });
-      } catch {
+      } catch (e) {
         return Response.redirect(`${portalOrigin}/account?tg_err=callback_error`, 302);
       }
     }
@@ -1497,11 +1495,9 @@ self.addEventListener('fetch', (e) => {
         u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first().catch(() => null);
         if (!u) {
           const userId = uid();
-          const salt = uid();
-          const iterations = 100000;
-          const randHash = await hashPassword(uid() + uid(), salt, iterations);
           await env.DB.batch([
-            env.DB.prepare('INSERT INTO users (id, email, password_hash, salt, iterations, display_name, role, xp, coins, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 10, ?)').bind(userId, email, randHash, salt, iterations, fullName.slice(0, 40), 'player', ts),
+            env.DB.prepare('INSERT INTO users (id, email, display_name, role, xp, is_suspended, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)').bind(userId, email, fullName.slice(0, 40), 'player', ts),
+            env.DB.prepare('INSERT OR IGNORE INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, 10, 10, ?)').bind(userId, ts),
             env.DB.prepare('DELETE FROM telegram_links WHERE chat_id = ?').bind(tgId),
             env.DB.prepare('INSERT INTO telegram_links (user_id, chat_id, username, linked_at) VALUES (?, ?, ?, ?)').bind(userId, tgId, tgUser, ts)
           ]);
