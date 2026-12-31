@@ -379,7 +379,7 @@ export function renderShopPage() {
             }
             window.ekgToast('تم التحقق التلقائي من TxHash وإضافة الكوينز فوراً!');
           } else {
-            window.ekgToast('تم إرسال طلب الإيداع! سيتم مراجعته أو تأكيده قريباً.');
+            window.ekgToast((res && res.verifyNote) ? ('قيد المراجعة: ' + res.verifyNote) : 'تم إرسال طلب الإيداع! سيتم مراجعته أو تأكيده قريباً.');
           }
           document.getElementById('cryptoTxHash').value = '';
           loadCrypto();

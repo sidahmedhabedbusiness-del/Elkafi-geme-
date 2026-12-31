@@ -1574,17 +1574,32 @@ self.addEventListener('fetch', (e) => {
           const DEFAULT_BEP20 = '0x4396099dE67341b80A6577490D1a422971812b56';
           const targetAddr = String(await getSetting(env, targetKey, DEFAULT_BEP20) || DEFAULT_BEP20).trim().toLowerCase();
           if (targetAddr) {
+            const bscRpcs = [
+              'https://bsc-dataseed.binance.org/',
+              'https://bsc-rpc.publicnode.com',
+              'https://1rpc.io/bnb'
+            ];
             const rpc = async (m, params) => {
-              const r = await fetch('https://bsc-dataseed.binance.org/', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params })
-              });
-              const d = await r.json().catch(() => null);
-              return d ? d.result : null;
+              for (const endpoint of bscRpcs) {
+                try {
+                  const r = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params })
+                  });
+                  if (!r.ok) continue;
+                  const d = await r.json().catch(() => null);
+                  if (d && d.result) return d.result;
+                } catch {}
+              }
+              return null;
             };
             const [rcpt, tx] = await Promise.all([rpc('eth_getTransactionReceipt', [txHash]), rpc('eth_getTransactionByHash', [txHash])]);
-            if (rcpt && rcpt.status === '0x1' && tx) {
+            if (!rcpt || !tx) {
+              verifyNote = 'لم يتم العثور على العملية على BNB Smart Chain بعد';
+            } else if (rcpt.status !== '0x1') {
+              verifyNote = 'العملية غير مؤكدة أو فاشلة على الشبكة';
+            } else {
               const directMatch = String(tx.to || '').toLowerCase() === targetAddr;
               const topicAddr = '0x000000000000000000000000' + targetAddr.replace(/^0x/, '');
               const transferLogMatch = Array.isArray(rcpt.logs) && rcpt.logs.some((lg) =>
@@ -1595,6 +1610,8 @@ self.addEventListener('fetch', (e) => {
               if (directMatch || transferLogMatch) {
                 autoVerified = true;
                 verifyNote = 'تحقق تلقائي عبر BNB Chain (BEP-20)';
+              } else {
+                verifyNote = 'عنوان المستلم في العملية لا يطابق محفظة المنصة';
               }
             }
           }
@@ -1605,9 +1622,15 @@ self.addEventListener('fetch', (e) => {
           if (txObj && Array.isArray(txObj.ret) && txObj.ret[0] && txObj.ret[0].contractRet === 'SUCCESS') {
             autoVerified = true;
             verifyNote = 'تحقق تلقائي عبر TRON (TRC-20)';
+          } else {
+            verifyNote = 'لم يتم تأكيد العملية على TRON بعد';
           }
+        } else if (netUp.includes('BEP-20')) {
+          verifyNote = 'صيغة TxHash غير صحيحة لشبكة BEP-20 (يجب أن تبدأ بـ 0x وطولها 66 حرفاً)';
         }
-      } catch {}
+      } catch (errV) {
+        verifyNote = 'تعذّر الاتصال بشبكة التحقق مؤقتاً';
+      }
 
       const usdAmount = Math.round((coins / 100) * 100) / 100;
       const ts = nowSec();
@@ -1630,7 +1653,7 @@ self.addEventListener('fetch', (e) => {
         newBalance = Number(w?.coins_balance || 0);
         await notifyUser(env, u.id, 'crypto', 'تم تأكيد إيداعك تلقائياً!', `تمت إضافة ${coins} كوينز إلى رصيدك (${currency})`, '/shop');
       }
-      return json({ ok: true, id, status, autoVerified, coins, usdAmount, balance: newBalance, coins_balance: newBalance });
+      return json({ ok: true, id, status, autoVerified, verifyNote, coins, usdAmount, balance: newBalance, coins_balance: newBalance });
     }
     if (path === '/api/crypto/withdraw' && method === 'POST') {
       const u = await getSessionUser(req, env);
