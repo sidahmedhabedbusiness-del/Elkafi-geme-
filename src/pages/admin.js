@@ -381,7 +381,12 @@ export function renderAdminPage() {
                   <div class="field"><label>نص الزر</label><input class="input" id="adCtaText" value="زيارة الرابط" /></div>
                   <div class="field"><label>الرابط (URL)</label><input class="input" id="adCtaUrl" type="url" placeholder="https://elkafi.app" /></div>
                 </div>
-                <div class="field"><label>صورة الإعلان</label><input class="input" id="adImgFile" type="file" accept="image/*" /><img id="adImgPrev" alt="" style="display:none;margin-top:8px;max-height:130px;border-radius:12px;object-fit:cover;width:100%;" /></div>
+                <div class="field">
+                  <label>صورة الإعلان (يدعم GIF المتحرك / PNG / JPG / WebP)</label>
+                  <input class="input" id="adImgFile" type="file" accept="image/gif,image/png,image/jpeg,image/webp,image/*" />
+                  <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">يمكنك رفع صورة GIF متحركة مباشرةً وستظهر كإعلان بانر متحرك في المكان المختار.</div>
+                  <img id="adImgPrev" alt="" style="display:none;margin-top:8px;max-height:160px;border-radius:12px;object-fit:contain;background:rgba(0,0,0,0.2);width:100%;" />
+                </div>
               </div>
               <div id="adCodeFields" style="display:none;">
                 <div class="field"><label>كود AdSense / HTML</label><textarea class="textarea" id="adHtmlCode" dir="ltr"></textarea></div>
