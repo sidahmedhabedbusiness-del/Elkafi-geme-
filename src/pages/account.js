@@ -92,6 +92,80 @@ export function renderAccountPage() {
         </div>
       </div>
 
+      <style>
+        .deco-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+        .deco-chip { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; transition: transform .1s, border-color .15s; }
+        .deco-chip:hover { border-color: var(--accent); }
+        .deco-chip.on { border-color: #fbbf24; background: rgba(251,191,36,0.16); color: #fbbf24; }
+        .frame-gold { box-shadow: 0 0 0 3px #fbbf24, 0 0 18px rgba(251,191,36,.6) !important; }
+        .frame-cyan { box-shadow: 0 0 0 3px #38bdf8, 0 0 18px rgba(56,189,248,.65) !important; }
+        .frame-fire { box-shadow: 0 0 0 3px #f43f5e, 0 0 18px rgba(244,63,94,.65) !important; }
+        .frame-emerald { box-shadow: 0 0 0 3px #22c55e, 0 0 18px rgba(34,197,94,.6) !important; }
+        .frame-purple { box-shadow: 0 0 0 3px #a855f7, 0 0 18px rgba(168,85,247,.65) !important; }
+        .frame-rainbow { box-shadow: 0 0 0 3px #ec4899, 0 0 20px rgba(56,189,248,.55) !important; }
+        .frame-diamond { box-shadow: 0 0 0 3px #e0f2fe, 0 0 18px rgba(186,230,253,.7) !important; }
+        .frame-bronze { box-shadow: 0 0 0 3px #d97706, 0 0 14px rgba(217,119,6,.55) !important; }
+        .frame-pink { box-shadow: 0 0 0 3px #f472b6, 0 0 18px rgba(244,114,182,.65) !important; }
+        .frame-volt { box-shadow: 0 0 0 3px #eab308, 0 0 18px rgba(234,179,8,.65) !important; }
+        .frame-eclipse { box-shadow: 0 0 0 3px #475569, 0 0 20px rgba(15,23,42,.9) !important; }
+        .name-gold { background: linear-gradient(90deg,#fde68a,#f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .name-cyan { background: linear-gradient(90deg,#7dd3fc,#0ea5e9); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .name-fire { background: linear-gradient(90deg,#fda4af,#f43f5e,#f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .name-emerald { background: linear-gradient(90deg,#86efac,#10b981); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .name-purple { background: linear-gradient(90deg,#e9d5ff,#a855f7,#ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+      </style>
+      <div class="card" style="margin-bottom:14px;" id="decoCard">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:14.5px;">✨ تزيين وزخرفة الحساب (26 خياراً)</strong>
+          <span class="badge badge-gold" id="pCustomTitle" style="display:none;"></span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">🖼️ إطارات الصورة (12)</div>
+        <div class="deco-grid" id="frameGrid"></div>
+        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;">🏅 الألقاب والشارات (8)</div>
+        <div class="deco-grid" id="titleGrid"></div>
+        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;">🎨 ألوان وتأثيرات الاسم (6)</div>
+        <div class="deco-grid" id="nameStyleGrid"></div>
+      </div>
+      <script>
+        (function(){
+          var KEY = 'ekg_profile_deco_v1';
+          var FRAMES = [
+            ['', 'افتراضي'], ['frame-gold','👑 ذهبي ملكي'], ['frame-cyan','💎 نيون سماوي'],
+            ['frame-fire','🔥 ناري'], ['frame-emerald','💚 زمردي'], ['frame-purple','🌌 مجري'],
+            ['frame-rainbow','🌈 قوس قزح'], ['frame-diamond','❄️ ألماسي'], ['frame-bronze','🥉 برونزي'],
+            ['frame-pink','🌸 سايبر'], ['frame-volt','⚡ كهربائي'], ['frame-eclipse','🌑 كسوف']
+          ];
+          var TITLES = ['👑 ملك الساحة','⚡ برق الكافي','🔥 الأسطورة','🎯 القناص','♟️ أستاذ الشطرنج','💎 VIP','🛡️ الحارس','🌟 نجم صاعد'];
+          var NSTYLES = [['','أبيض'],['name-gold','ذهبي'],['name-cyan','سماوي'],['name-fire','ناري'],['name-emerald','زمردي'],['name-purple','بنفسجي']];
+          function load(){ try{return JSON.parse(localStorage.getItem(KEY)||'{}');}catch{return {};} }
+          function save(s){ try{localStorage.setItem(KEY,JSON.stringify(s));}catch{} }
+          function apply(){
+            var s = load();
+            var av = document.getElementById('pAvatar');
+            if(av){ FRAMES.forEach(function(f){ if(f[0]) av.classList.remove(f[0]); }); if(s.frame) av.classList.add(s.frame); }
+            var nm = document.getElementById('pName');
+            if(nm){ NSTYLES.forEach(function(n){ if(n[0]) nm.classList.remove(n[0]); }); if(s.nstyle) nm.classList.add(s.nstyle); }
+            var tt = document.getElementById('pCustomTitle');
+            if(tt){ if(s.title){ tt.textContent = s.title; tt.style.display = 'inline-flex'; } else { tt.style.display = 'none'; } }
+            renderChips();
+          }
+          function renderChips(){
+            var s = load();
+            var fg = document.getElementById('frameGrid');
+            if(fg) fg.innerHTML = FRAMES.map(function(f){ return '<button type="button" class="deco-chip '+(s.frame===f[0]||(!s.frame&&!f[0])?'on':'')+'" data-f="'+f[0]+'">'+f[1]+'</button>'; }).join('');
+            var tg = document.getElementById('titleGrid');
+            if(tg) tg.innerHTML = TITLES.map(function(t){ return '<button type="button" class="deco-chip '+(s.title===t?'on':'')+'" data-t="'+t+'">'+t+'</button>'; }).join('');
+            var ng = document.getElementById('nameStyleGrid');
+            if(ng) ng.innerHTML = NSTYLES.map(function(n){ return '<button type="button" class="deco-chip '+(s.nstyle===n[0]||(!s.nstyle&&!n[0])?'on':'')+'" data-n="'+n[0]+'">'+n[1]+'</button>'; }).join('');
+            document.querySelectorAll('[data-f]').forEach(function(b){ b.onclick=function(){ var st=load(); st.frame=b.dataset.f; save(st); apply(); }; });
+            document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick=function(){ var st=load(); st.title=(st.title===b.dataset.t?'':b.dataset.t); save(st); apply(); }; });
+            document.querySelectorAll('[data-n]').forEach(function(b){ b.onclick=function(){ var st=load(); st.nstyle=b.dataset.n; save(st); apply(); }; });
+          }
+          setTimeout(apply, 300);
+          setTimeout(apply, 1200);
+        })();
+      </script>
+
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-val" id="kLvl">1</div><div class="kpi-lbl">المستوى</div></div>
         <div class="kpi"><div class="kpi-val" id="kXp">0</div><div class="kpi-lbl">نقاط الخبرة (XP)</div></div>
