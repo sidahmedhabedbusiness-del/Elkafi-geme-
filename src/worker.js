@@ -1375,7 +1375,14 @@ self.addEventListener('fetch', (e) => {
       const u = await getSessionUser(req, env);
       if (!u) return err('auth_required', 'سجّل الدخول أولاً لشراء الكوينز', 401);
       const b = await readJson(req);
-      const pack = STARS_PACKS.find((p) => p.id === String(b?.packId || ''));
+      let pack = STARS_PACKS.find((p) => p.id === String(b?.packId || ''));
+      if (!pack && b?.customCoins !== undefined) {
+        const cc = Math.floor(Number(b.customCoins));
+        if (!Number.isFinite(cc) || cc < 10 || cc > 5000) {
+          return err('invalid_amount', 'اختر عدداً بين 10 و 5000 كوينز', 400);
+        }
+        pack = { id: `custom_${cc}`, coins: cc, stars: Math.max(5, Math.ceil(cc * 0.45)), title: `${cc} كوينز` };
+      }
       if (!pack) return err('invalid_pack', 'الباقة غير صالحة', 400);
       const token = String(await getSetting(env, 'telegram_bot_token', '')).trim();
       if (!isValidTgToken(token)) return err('telegram_not_configured', 'بوت تلجرام غير مهيأ في لوحة الإدارة بعد', 503);

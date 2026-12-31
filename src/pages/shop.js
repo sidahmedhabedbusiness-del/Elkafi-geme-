@@ -36,6 +36,16 @@ export function renderShopPage() {
         </div>
       </div>
 
+      <div class="card" style="margin-top:14px;border-color:rgba(56,189,248,0.35);">
+        <h2 style="font-size:15.5px;font-weight:900;margin:0 0 6px;">🧮 شراء عدد مخصص حسب رغبتك</h2>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">أدخل عدد الكوينز المطلوب (من 10 إلى 5000) وسيُحسب السعر تلقائياً بنجوم تلجرام.</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+          <input class="input" id="customCoinsInp" type="number" min="10" max="5000" step="10" value="100" style="flex:1;min-width:140px;" />
+          <div style="font-size:15px;font-weight:900;color:#fbbf24;min-width:120px;text-align:center;" id="customPriceOut">السعر: 45 ⭐</div>
+          <button class="btn btn-primary" type="button" id="customBuyBtn" style="min-width:140px;">شراء الآن</button>
+        </div>
+      </div>
+
       <div class="card" style="margin-top:14px;">
         <h2 style="font-size:15px;font-weight:900;margin:0 0 8px;">كيف تحصل على كوينز مجاناً؟</h2>
         <div style="font-size:13px;color:var(--muted);line-height:1.8;">
@@ -83,6 +93,39 @@ export function renderShopPage() {
             btn.textContent = oldTxt;
           }
         });
+      });
+
+      const ccInp = document.getElementById('customCoinsInp');
+      const ccOut = document.getElementById('customPriceOut');
+      const ccBtn = document.getElementById('customBuyBtn');
+      const updateCalc = () => {
+        const c = Math.max(10, Math.min(5000, Math.floor(Number(ccInp.value) || 10)));
+        const stars = Math.max(5, Math.ceil(c * 0.45));
+        ccOut.textContent = 'السعر: ' + stars + ' ⭐';
+      };
+      if (ccInp) ccInp.addEventListener('input', updateCalc);
+      if (ccBtn) ccBtn.addEventListener('click', async () => {
+        const customCoins = Math.floor(Number(ccInp.value) || 0);
+        if (customCoins < 10 || customCoins > 5000) { window.ekgToast('اختر عدداً بين 10 و 5000 كوينز'); return; }
+        ccBtn.disabled = true;
+        const old = ccBtn.textContent;
+        ccBtn.textContent = 'جاري الإنشاء...';
+        try {
+          const d = await window.ekgApi('/api/shop/stars-invoice', { method: 'POST', body: { customCoins } });
+          if (!d || !d.invoiceUrl) throw new Error('لم يصل رابط الفاتورة');
+          const tg = window.Telegram && window.Telegram.WebApp;
+          if (tg && tg.initData && typeof tg.openInvoice === 'function') {
+            try { tg.openInvoice(d.invoiceUrl, (st) => { if (st === 'paid') { window.ekgToast('🎉 تم الشراء بنجاح!'); setTimeout(() => location.reload(), 1200); } }); }
+            catch { window.open(d.invoiceUrl, '_blank', 'noopener'); }
+          } else {
+            window.open(d.invoiceUrl, '_blank', 'noopener');
+          }
+        } catch (e) {
+          window.ekgToast((e && e.message) || 'سجّل الدخول أولاً لشراء الكوينز');
+        } finally {
+          ccBtn.disabled = false;
+          ccBtn.textContent = old;
+        }
       });
     })();
   `;
