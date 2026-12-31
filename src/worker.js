@@ -1518,9 +1518,10 @@ self.addEventListener('fetch', (e) => {
 
     // CRYPTO PAYMENTS (DEPOSIT & WITHDRAW)
     if (path === '/api/crypto/config' && method === 'GET') {
+      const DEFAULT_BEP20 = '0x4396099dE67341b80A6577490D1a422971812b56';
       const wallets = {
-        usdt_bep20: String(await getSetting(env, 'crypto_wallet_usdt_bep20', '') || '').trim(),
-        bnb_bep20: String(await getSetting(env, 'crypto_wallet_bnb_bep20', '') || '').trim(),
+        usdt_bep20: String(await getSetting(env, 'crypto_wallet_usdt_bep20', DEFAULT_BEP20) || DEFAULT_BEP20).trim(),
+        bnb_bep20: String(await getSetting(env, 'crypto_wallet_bnb_bep20', DEFAULT_BEP20) || DEFAULT_BEP20).trim(),
         usdt_trc20: String(await getSetting(env, 'crypto_wallet_usdt_trc20', '') || '').trim(),
         ton: String(await getSetting(env, 'crypto_wallet_ton', '') || '').trim()
       };
@@ -1568,7 +1569,8 @@ self.addEventListener('fetch', (e) => {
         const netUp = network.toUpperCase();
         if (netUp.includes('BEP-20') && /^0x[a-fA-F0-9]{64}$/.test(txHash)) {
           const targetKey = currency === 'BNB' ? 'crypto_wallet_bnb_bep20' : 'crypto_wallet_usdt_bep20';
-          const targetAddr = String(await getSetting(env, targetKey, '') || '').trim().toLowerCase();
+          const DEFAULT_BEP20 = '0x4396099dE67341b80A6577490D1a422971812b56';
+          const targetAddr = String(await getSetting(env, targetKey, DEFAULT_BEP20) || DEFAULT_BEP20).trim().toLowerCase();
           if (targetAddr) {
             const rpc = async (m, params) => {
               const r = await fetch('https://bsc-dataseed.binance.org/', {
