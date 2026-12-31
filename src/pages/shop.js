@@ -12,6 +12,18 @@ export function renderShopPage() {
         </div>
       </div>
 
+      <div class="tabs" id="payMethodTabs" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+        <button class="tab-btn active" type="button" data-paytab="stars" style="padding:11px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:6px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          نجوم تلجرام
+        </button>
+        <button class="tab-btn" type="button" data-paytab="crypto" style="padding:11px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:6px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 17h.01"/></svg>
+          العملات المشفرة (Crypto)
+        </button>
+      </div>
+
+      <div id="payStarsPanel">
       <div class="grid-3" id="packsGrid" style="gap:12px;">
         <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;">
           <span class="badge">مبتدئ</span>
@@ -45,6 +57,7 @@ export function renderShopPage() {
           <button class="btn btn-primary" type="button" id="customBuyBtn" style="min-width:140px;">شراء الآن</button>
         </div>
       </div>
+      </div>
 
       <div class="card" style="margin-top:14px;border-color:rgba(251,191,36,0.55);background:linear-gradient(135deg,rgba(251,191,36,0.10),rgba(168,85,247,0.08));">
         <h2 style="font-size:16px;font-weight:900;margin:0 0 6px;display:flex;align-items:center;gap:6px;">
@@ -61,7 +74,7 @@ export function renderShopPage() {
         <div id="decoShopGrid" class="grid-3" style="gap:10px;"><div class="empty">جاري تحميل الزخارف...</div></div>
       </div>
 
-      <div class="card" style="margin-top:14px;border-color:rgba(16,185,129,0.45);background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.06));">
+      <div class="card" id="payCryptoPanel" style="display:none;margin-top:0;border-color:rgba(16,185,129,0.45);background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.06));">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
           <h2 style="font-size:16px;font-weight:900;margin:0;display:flex;align-items:center;gap:6px;">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 17h.01"/></svg>
@@ -394,6 +407,18 @@ export function renderShopPage() {
         finally { wdBtn.disabled = false; }
       });
       loadCrypto();
+
+      // Payment method switcher (Telegram Stars vs Crypto)
+      const pmTabs = document.querySelectorAll('#payMethodTabs [data-paytab]');
+      const pmStars = document.getElementById('payStarsPanel');
+      const pmCrypto = document.getElementById('payCryptoPanel');
+      pmTabs.forEach((b) => b.addEventListener('click', () => {
+        pmTabs.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        const isStars = b.dataset.paytab === 'stars';
+        if (pmStars) pmStars.style.display = isStars ? '' : 'none';
+        if (pmCrypto) pmCrypto.style.display = isStars ? 'none' : '';
+      }));
     })();
   `;
 
