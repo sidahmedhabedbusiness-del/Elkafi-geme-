@@ -17,6 +17,7 @@ export function renderLayout({ title, active, bodyHtml, pageScript = '', ogTitle
   const navItems = [
     { id: 'home', href: '/home', label: 'الرئيسية', icon: ICONS.home },
     { id: 'chat', href: '/chat', label: 'الدردشة', icon: ICONS.chat },
+    { id: 'shop', href: '/shop', label: 'المتجر', icon: ICONS.sun },
     { id: 'dev', href: '/dev', label: 'المطور', icon: ICONS.code },
     { id: 'account', href: '/account', label: 'حسابي', icon: ICONS.user }
   ];

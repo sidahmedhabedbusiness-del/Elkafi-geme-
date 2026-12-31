@@ -10,6 +10,7 @@ import { renderAdminPage } from './pages/admin.js';
 import { renderProfilePage } from './pages/profile.js';
 import { renderSponsorPage } from './pages/sponsor.js';
 import { renderLegalPage } from './pages/legal.js';
+import { renderShopPage } from './pages/shop.js';
 import { PLAY_SDK_JS } from './sdk-bundle.js';
 import { BUILTIN_GAMES, getBuiltinGame, getBuiltinGameHtml, getBuiltinCoverSvg } from './builtin-games.js';
 import { APP_ADS_TXT } from './app-ads.js';
@@ -4840,6 +4841,7 @@ iframe{width:100%;height:calc(100% - 28px);border:0;display:block;}
     if (path === '/chat') return html(renderChatPage());
     if (path === '/account' || path === '/login') return html(renderAccountPage());
     if (path === '/dev') return html(renderDevPage());
+    if (path === '/shop') return html(renderShopPage());
 
     // 1v1 Online Chess API (D1-backed)
     if (path === '/api/chess/room' && method === 'POST') {
