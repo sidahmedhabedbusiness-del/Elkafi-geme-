@@ -399,6 +399,20 @@ export function renderAdminPage() {
 
       <!-- PAYOUTS -->
       <section class="tab-panel" id="tab-payouts">
+        <div class="card" style="margin-bottom:12px;border-color:rgba(16,185,129,0.4);">
+          <h2 style="font-size:15px;font-weight:900;margin:0 0 8px;">إعدادات محافظ الاستلام (Crypto)</h2>
+          <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+            <div><label style="font-size:11.5px;color:var(--muted);">USDT (BEP-20)</label><input class="input" id="admCwUsdtBep20" placeholder="0x..." /></div>
+            <div><label style="font-size:11.5px;color:var(--muted);">BNB (BEP-20)</label><input class="input" id="admCwBnbBep20" placeholder="0x..." /></div>
+            <div><label style="font-size:11.5px;color:var(--muted);">USDT (TRC-20)</label><input class="input" id="admCwUsdtTrc20" placeholder="T..." /></div>
+            <div><label style="font-size:11.5px;color:var(--muted);">TON</label><input class="input" id="admCwTon" placeholder="UQ..." /></div>
+          </div>
+          <button class="btn btn-primary btn-xs" type="button" id="admSaveCryptoWallets">حفظ المحافظ</button>
+        </div>
+        <div class="card" style="margin-bottom:12px;">
+          <h2 style="font-size:15px;font-weight:900;margin:0 0 8px;">طلبات الإيداع والسحب بالعملات المشفرة</h2>
+          <div id="admCryptoList" style="display:flex;flex-direction:column;gap:8px;"><div class="empty">جاري التحميل...</div></div>
+        </div>
         <div id="payoutsList" style="display:flex;flex-direction:column;gap:10px;"><div class="empty">جاري التحميل...</div></div>
       </section>
 
@@ -1062,6 +1076,62 @@ export function renderAdminPage() {
           (p.status === 'pending' ? '<button class="btn btn-ok btn-xs" type="button" data-pay="paid" data-id="' + p.id + '">تم الدفع</button><button class="btn btn-danger btn-xs" type="button" data-pay="rejected" data-id="' + p.id + '">رفض</button>' : '<span class="badge">' + esc(p.status) + '</span>') +
           '</div></div></div>'
         ).join('') : '<div class="card empty">لا توجد طلبات سحب</div>';
+
+        // Crypto wallets & requests
+        try {
+          const st = await api('/api/admin/settings').catch(() => ({ settings: {} }));
+          const s = st.settings || {};
+          if ($('admCwUsdtBep20')) $('admCwUsdtBep20').value = s.crypto_wallet_usdt_bep20 || '';
+          if ($('admCwBnbBep20')) $('admCwBnbBep20').value = s.crypto_wallet_bnb_bep20 || '';
+          if ($('admCwUsdtTrc20')) $('admCwUsdtTrc20').value = s.crypto_wallet_usdt_trc20 || '';
+          if ($('admCwTon')) $('admCwTon').value = s.crypto_wallet_ton || '';
+        } catch {}
+        const saveBtn = $('admSaveCryptoWallets');
+        if (saveBtn && !saveBtn.dataset.bound) {
+          saveBtn.dataset.bound = '1';
+          saveBtn.addEventListener('click', async () => {
+            saveBtn.disabled = true;
+            try {
+              await api('/api/admin/settings', { method: 'PUT', body: {
+                crypto_wallet_usdt_bep20: ($('admCwUsdtBep20').value || '').trim(),
+                crypto_wallet_bnb_bep20: ($('admCwBnbBep20').value || '').trim(),
+                crypto_wallet_usdt_trc20: ($('admCwUsdtTrc20').value || '').trim(),
+                crypto_wallet_ton: ($('admCwTon').value || '').trim()
+              } });
+              toast('تم حفظ عناوين محافظ الاستلام');
+            } catch (e) { toast((e && e.message) || 'تعذّر الحفظ'); }
+            finally { saveBtn.disabled = false; }
+          });
+        }
+        const cr = await api('/api/admin/crypto/requests').catch(() => ({ requests: [] }));
+        const cList = cr.requests || [];
+        const cBox = $('admCryptoList');
+        if (cBox) {
+          cBox.innerHTML = cList.length ? cList.map((r) =>
+            '<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px;border:1px solid var(--border);border-radius:10px;">' +
+            '<div><strong>' + (r.kind === 'deposit' ? 'إيداع' : 'سحب') + ' • ' + r.coins + ' كوينز ($' + r.usd_amount + ') — ' + esc(r.display_name || r.user_id) + '</strong>' +
+            '<div class="adm-muted">' + esc(r.currency) + ' (' + esc(r.network) + ') • ' + esc(r.kind === 'deposit' ? ('TxID: ' + r.tx_hash) : ('Wallet: ' + r.wallet_address)) + '</div></div>' +
+            '<div class="row">' +
+            (r.status === 'pending'
+              ? '<button class="btn btn-ok btn-xs" type="button" data-crypto-act="approved" data-id="' + r.id + '">موافقة</button><button class="btn btn-danger btn-xs" type="button" data-crypto-act="rejected" data-id="' + r.id + '">رفض</button>'
+              : '<span class="badge">' + esc(r.status) + '</span>') +
+            '</div></div>'
+          ).join('') : '<div class="empty">لا توجد طلبات عملات مشفرة</div>';
+          if (!cBox.dataset.bound) {
+            cBox.dataset.bound = '1';
+            cBox.addEventListener('click', async (e) => {
+              const btn = e.target.closest('[data-crypto-act]');
+              if (!btn) return;
+              const note = prompt('ملاحظة (اختياري):', '') || '';
+              btn.disabled = true;
+              try {
+                await api('/api/admin/crypto/requests/' + btn.dataset.id, { method: 'PUT', body: { status: btn.dataset.cryptoAct, note } });
+                toast('تم تحديث طلب العملات المشفرة');
+                loadPayouts();
+              } catch (err) { toast((err && err.message) || 'تعذّر التحديث'); btn.disabled = false; }
+            });
+          }
+        }
       }
 
       async function loadEconomy() {

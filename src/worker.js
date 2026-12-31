@@ -4107,6 +4107,37 @@ self.addEventListener('fetch', (e) => {
         return json({ ok: true });
       }
 
+      // ADMIN CRYPTO REQUESTS
+      if (path === '/api/admin/crypto/requests' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT r.*, u.display_name, u.email FROM crypto_requests r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 50`
+        ).all().catch(() => ({ results: [] }));
+        return json({ ok: true, requests: results || [] });
+      }
+      const crm = path.match(/^\/api\/admin\/crypto\/requests\/([^/]+)$/);
+      if (crm && method === 'PUT') {
+        const b = await readJson(req);
+        if (!['approved', 'rejected'].includes(b?.status)) return err('invalid', 'حالة غير صالحة', 400);
+        const r = await env.DB.prepare('SELECT * FROM crypto_requests WHERE id = ?').bind(crm[1]).first();
+        if (!r) return err('not_found', 'الطلب غير موجود', 404);
+        if (r.status !== 'pending') return err('already_processed', 'تمت معالجة هذا الطلب مسبقاً', 400);
+        const ts = nowSec();
+        const note = String(b.note || '').slice(0, 300);
+        const stmts = [
+          env.DB.prepare('UPDATE crypto_requests SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').bind(b.status, note, ts, r.id)
+        ];
+        if (r.kind === 'deposit' && b.status === 'approved') {
+          stmts.push(env.DB.prepare(`INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET coins_balance = coins_balance + excluded.coins_balance, total_earned = total_earned + excluded.total_earned, updated_at = excluded.updated_at`).bind(r.user_id, r.coins, r.coins, ts));
+          stmts.push(env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'crypto_deposit', ?, ?, ?)`).bind(uid(), r.user_id, r.coins, r.id, `إيداع ${r.currency} (${r.network})`, ts));
+        } else if (r.kind === 'withdraw' && b.status === 'rejected') {
+          stmts.push(env.DB.prepare(`INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, 0, ?) ON CONFLICT(user_id) DO UPDATE SET coins_balance = coins_balance + excluded.coins_balance, updated_at = excluded.updated_at`).bind(r.user_id, r.coins, ts));
+          stmts.push(env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'crypto_refund', ?, ?, ?)`).bind(uid(), r.user_id, r.coins, r.id, `استرداد سحب مرفوض ${r.currency}`, ts));
+        }
+        await env.DB.batch(stmts);
+        await notifyUser(env, r.user_id, 'crypto', b.status === 'approved' ? 'تمت الموافقة على طلب العملات المشفرة' : 'تم رفض طلب العملات المشفرة', `${r.kind === 'deposit' ? 'إيداع' : 'سحب'} ${r.coins} كوينز (${r.currency})`, '/shop');
+        return json({ ok: true });
+      }
+
       // SETTINGS
       if (path === '/api/admin/settings' && method === 'GET') {
         const { results } = await env.DB.prepare('SELECT key, value FROM platform_settings').all();
