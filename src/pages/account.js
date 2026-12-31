@@ -115,54 +115,126 @@ export function renderAccountPage() {
         .name-purple { background: linear-gradient(90deg,#e9d5ff,#a855f7,#ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
       </style>
       <div class="card" style="margin-bottom:14px;" id="decoCard">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="font-size:14.5px;">✨ تزيين وزخرفة الحساب (26 خياراً)</strong>
-          <span class="badge badge-gold" id="pCustomTitle" style="display:none;"></span>
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+          <strong style="font-size:14.5px;display:inline-flex;align-items:center;gap:6px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+            تزيين وزخرفة الحساب
+          </strong>
+          <div class="row" style="gap:6px;align-items:center;">
+            <span class="badge badge-gold" id="pCustomTitle" style="display:none;"></span>
+            <a href="/shop" class="btn btn-xs btn-primary" style="display:inline-flex;align-items:center;gap:4px;text-decoration:none;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              شراء من المتجر
+            </a>
+          </div>
         </div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">🖼️ إطارات الصورة (12)</div>
-        <div class="deco-grid" id="frameGrid"></div>
-        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;">🏅 الألقاب والشارات (8)</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:5px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="12" r="4"/></svg>
+          إطارات الصورة
+        </div>
+        <div class="deco-grid" id="frameGrid"><span style="font-size:12px;color:var(--muted);">جاري التحميل...</span></div>
+        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;display:flex;align-items:center;gap:5px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+          الألقاب والشارات
+        </div>
         <div class="deco-grid" id="titleGrid"></div>
-        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;">🎨 ألوان وتأثيرات الاسم (6)</div>
+        <div style="font-size:12px;color:var(--muted);margin:10px 0 4px;display:flex;align-items:center;gap:5px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+          ألوان وتأثيرات الاسم
+        </div>
         <div class="deco-grid" id="nameStyleGrid"></div>
       </div>
       <script>
         (function(){
-          var KEY = 'ekg_profile_deco_v1';
-          var FRAMES = [
-            ['', 'افتراضي'], ['frame-gold','👑 ذهبي ملكي'], ['frame-cyan','💎 نيون سماوي'],
-            ['frame-fire','🔥 ناري'], ['frame-emerald','💚 زمردي'], ['frame-purple','🌌 مجري'],
-            ['frame-rainbow','🌈 قوس قزح'], ['frame-diamond','❄️ ألماسي'], ['frame-bronze','🥉 برونزي'],
-            ['frame-pink','🌸 سايبر'], ['frame-volt','⚡ كهربائي'], ['frame-eclipse','🌑 كسوف']
-          ];
-          var TITLES = ['👑 ملك الساحة','⚡ برق الكافي','🔥 الأسطورة','🎯 القناص','♟️ أستاذ الشطرنج','💎 VIP','🛡️ الحارس','🌟 نجم صاعد'];
-          var NSTYLES = [['','أبيض'],['name-gold','ذهبي'],['name-cyan','سماوي'],['name-fire','ناري'],['name-emerald','زمردي'],['name-purple','بنفسجي']];
-          function load(){ try{return JSON.parse(localStorage.getItem(KEY)||'{}');}catch{return {};} }
-          function save(s){ try{localStorage.setItem(KEY,JSON.stringify(s));}catch{} }
-          function apply(){
-            var s = load();
+          var LOCK_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="vertical-align:-1px;margin-inline-end:3px;opacity:.85;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+          var CHECK_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="vertical-align:-1px;margin-inline-end:3px;"><path d="M20 6 9 17l-5-5"/></svg>';
+          var state = { items: [], owned: new Set(), equipped: { frame: '', title: '', name_style: '' } };
+
+          function applyPreview() {
+            var eq = state.equipped || {};
             var av = document.getElementById('pAvatar');
-            if(av){ FRAMES.forEach(function(f){ if(f[0]) av.classList.remove(f[0]); }); if(s.frame) av.classList.add(s.frame); }
+            if (av) {
+              Array.from(av.classList).forEach(function(c){ if (c.indexOf('frame-') === 0) av.classList.remove(c); });
+              if (eq.frame) av.classList.add(eq.frame);
+            }
             var nm = document.getElementById('pName');
-            if(nm){ NSTYLES.forEach(function(n){ if(n[0]) nm.classList.remove(n[0]); }); if(s.nstyle) nm.classList.add(s.nstyle); }
+            if (nm) {
+              Array.from(nm.classList).forEach(function(c){ if (c.indexOf('name-') === 0) nm.classList.remove(c); });
+              if (eq.name_style) nm.classList.add(eq.name_style);
+            }
             var tt = document.getElementById('pCustomTitle');
-            if(tt){ if(s.title){ tt.textContent = s.title; tt.style.display = 'inline-flex'; } else { tt.style.display = 'none'; } }
-            renderChips();
+            if (tt) {
+              if (eq.title) { tt.textContent = eq.title; tt.style.display = 'inline-flex'; }
+              else { tt.style.display = 'none'; }
+            }
           }
-          function renderChips(){
-            var s = load();
+
+          function chipHtml(id, type, label, price, isOwned, isOn, extraCls) {
+            var icon = isOn ? CHECK_SVG : (isOwned ? '' : LOCK_SVG);
+            var priceTxt = isOwned ? '' : ' <span style="opacity:.75;font-size:10.5px;">(' + price + ')</span>';
+            var lockedStyle = isOwned ? '' : 'opacity:.65;border-style:dashed;';
+            return '<button type="button" class="deco-chip ' + (isOn ? 'on ' : '') + (extraCls || '') + '" style="display:inline-flex;align-items:center;gap:2px;' + lockedStyle + '" data-did="' + id + '" data-dtype="' + type + '" data-dlabel="' + label + '" data-downed="' + (isOwned ? '1' : '0') + '">' + icon + label + priceTxt + '</button>';
+          }
+
+          function render() {
+            var eq = state.equipped || {};
+            var frames = state.items.filter(function(i){ return i.type === 'frame'; });
+            var nstyles = state.items.filter(function(i){ return i.type === 'name_style'; });
+            var titles = state.items.filter(function(i){ return i.type === 'title'; });
+
             var fg = document.getElementById('frameGrid');
-            if(fg) fg.innerHTML = FRAMES.map(function(f){ return '<button type="button" class="deco-chip '+(s.frame===f[0]||(!s.frame&&!f[0])?'on':'')+'" data-f="'+f[0]+'">'+f[1]+'</button>'; }).join('');
+            if (fg) fg.innerHTML = chipHtml('', 'frame', 'افتراضي', 0, true, !eq.frame) +
+              frames.map(function(i){ return chipHtml(i.id, 'frame', i.label, i.price, state.owned.has(i.id), eq.frame === i.id); }).join('');
+
             var tg = document.getElementById('titleGrid');
-            if(tg) tg.innerHTML = TITLES.map(function(t){ return '<button type="button" class="deco-chip '+(s.title===t?'on':'')+'" data-t="'+t+'">'+t+'</button>'; }).join('');
+            if (tg) tg.innerHTML = chipHtml('', 'title', 'بدون لقب', 0, true, !eq.title) +
+              titles.map(function(i){ return chipHtml(i.id, 'title', i.label, i.price, state.owned.has(i.id), eq.title === i.label); }).join('');
+
             var ng = document.getElementById('nameStyleGrid');
-            if(ng) ng.innerHTML = NSTYLES.map(function(n){ return '<button type="button" class="deco-chip '+(s.nstyle===n[0]||(!s.nstyle&&!n[0])?'on':'')+'" data-n="'+n[0]+'">'+n[1]+'</button>'; }).join('');
-            document.querySelectorAll('[data-f]').forEach(function(b){ b.onclick=function(){ var st=load(); st.frame=b.dataset.f; save(st); apply(); }; });
-            document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick=function(){ var st=load(); st.title=(st.title===b.dataset.t?'':b.dataset.t); save(st); apply(); }; });
-            document.querySelectorAll('[data-n]').forEach(function(b){ b.onclick=function(){ var st=load(); st.nstyle=b.dataset.n; save(st); apply(); }; });
+            if (ng) ng.innerHTML = chipHtml('', 'name_style', 'أبيض', 0, true, !eq.name_style) +
+              nstyles.map(function(i){ return chipHtml(i.id, 'name_style', i.label, i.price, state.owned.has(i.id), eq.name_style === i.id, i.id); }).join('');
+
+            applyPreview();
           }
-          setTimeout(apply, 300);
-          setTimeout(apply, 1200);
+
+          async function loadDecos() {
+            try {
+              var d = await window.ekgApi('/api/shop/decorations');
+              state.items = d.items || [];
+              state.owned = new Set(d.owned || []);
+              state.equipped = d.equipped || { frame: '', title: '', name_style: '' };
+              render();
+            } catch (e) {
+              var fg = document.getElementById('frameGrid');
+              if (fg) fg.innerHTML = '<span style="font-size:12px;color:var(--muted);">سجّل الدخول لعرض وتفعيل الزخارف</span>';
+            }
+          }
+
+          var card = document.getElementById('decoCard');
+          if (card) card.addEventListener('click', async function(e) {
+            var b = e.target.closest('[data-did]');
+            if (!b) return;
+            var isOwned = b.dataset.downed === '1';
+            if (!isOwned) {
+              if (window.ekgToast) window.ekgToast('هذا العنصر مدفوع — اشترِه بالكوينز من المتجر');
+              location.href = '/shop';
+              return;
+            }
+            var type = b.dataset.dtype;
+            var val = type === 'title' ? (b.dataset.did ? b.dataset.dlabel : '') : b.dataset.did;
+            var payload = {};
+            payload[type] = val;
+            try {
+              await window.ekgApi('/api/account/decorations', { method: 'POST', body: payload });
+              state.equipped[type] = val;
+              render();
+              if (window.ekgToast) window.ekgToast('تم تحديث مظهرك في الدردشة ولوحة الصدارة');
+            } catch (err) {
+              if (window.ekgToast) window.ekgToast((err && err.message) || 'تعذّر الحفظ');
+            }
+          });
+
+          setTimeout(loadDecos, 250);
         })();
       </script>
 
