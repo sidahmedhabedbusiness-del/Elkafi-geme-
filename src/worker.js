@@ -1425,6 +1425,11 @@ self.addEventListener('fetch', (e) => {
       { id: 'title_chess', type: 'title', label: '♟️ أستاذ الشطرنج', cost: 50 },
       { id: 'title_vip', type: 'title', label: '💎 VIP', cost: 150 }
     ];
+    const DECO_BUNDLES = [
+      { id: 'bundle_neon', label: 'باقة النيون', desc: 'إطار نيون سماوي + اسم سماوي + لقب القناص', items: ['frame-cyan', 'name-cyan', 'title_sniper'], originalCost: 120, cost: 85, badge: 'خصم 29%' },
+      { id: 'bundle_fire', label: 'باقة الشعلة', desc: 'إطار ناري + اسم ناري + لقب أستاذ الشطرنج', items: ['frame-fire', 'name-fire', 'title_chess'], originalCost: 155, cost: 110, badge: 'خصم 29%' },
+      { id: 'bundle_royal', label: 'الباقة الملكية VIP', desc: 'إطار ذهبي ملكي + اسم ذهبي + ملك الساحة + VIP', items: ['frame-gold', 'name-gold', 'title_king', 'title_vip'], originalCost: 420, cost: 299, badge: 'أفضل عرض -29%' }
+    ];
     if (path === '/api/shop/decorations' && method === 'GET') {
       const u = await getSessionUser(req, env);
       let row = null, balance = 0;
@@ -1434,7 +1439,43 @@ self.addEventListener('fetch', (e) => {
         balance = Number(w?.coins_balance || 0);
       }
       const owned = row ? JSON.parse(row.owned_json || '[]') : [];
-      return json({ ok: true, catalog: DECO_CATALOG, owned, equipped: { frame: row?.frame || '', title: row?.title || '', name_style: row?.name_style || '' }, balance });
+      const items = DECO_CATALOG.map((x) => ({ ...x, price: x.cost }));
+      return json({
+        ok: true,
+        items,
+        catalog: items,
+        bundles: DECO_BUNDLES.map((b) => ({ ...b, price: b.cost })),
+        owned,
+        equipped: { frame: row?.frame || '', title: row?.title || '', name_style: row?.name_style || '' },
+        balance,
+        coins_balance: balance
+      });
+    }
+    if (path === '/api/shop/decorations/buy-bundle' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً للشراء', 401);
+      const b = await readJson(req);
+      const bundle = DECO_BUNDLES.find((x) => x.id === String(b?.bundleId || ''));
+      if (!bundle) return err('not_found', 'العرض غير موجود', 404);
+      const row = await env.DB.prepare('SELECT frame, title, name_style, owned_json FROM user_decorations WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const owned = row ? JSON.parse(row.owned_json || '[]') : [];
+      const missing = bundle.items.filter((id) => !owned.includes(id));
+      if (!missing.length) return json({ ok: true, alreadyOwned: true, bundle, owned });
+      const w = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const bal = Number(w?.coins_balance || 0);
+      if (bal < bundle.cost) return err('insufficient_coins', `رصيدك غير كافٍ (${bal} كوينز). تحتاج ${bundle.cost} كوينز.`, 400);
+      for (const id of missing) owned.push(id);
+      const firstFrame = bundle.items.find((id) => id.startsWith('frame-')) || row?.frame || '';
+      const firstStyle = bundle.items.find((id) => id.startsWith('name-')) || row?.name_style || '';
+      const firstTitleObj = DECO_CATALOG.find((x) => x.type === 'title' && bundle.items.includes(x.id));
+      const nextTitle = firstTitleObj ? firstTitleObj.label : (row?.title || '');
+      const ts = nowSec();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE coin_wallets SET coins_balance = coins_balance - ?, updated_at = ? WHERE user_id = ?').bind(bundle.cost, ts, u.id),
+        env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'deco_bundle', ?, ?, ?)`).bind(uid(), u.id, -bundle.cost, bundle.id, `شراء ${bundle.label}`, ts),
+        env.DB.prepare(`INSERT INTO user_decorations (user_id, frame, title, name_style, owned_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame, title=excluded.title, name_style=excluded.name_style, owned_json=excluded.owned_json, updated_at=excluded.updated_at`).bind(u.id, firstFrame, nextTitle, firstStyle, JSON.stringify(owned), ts)
+      ]);
+      return json({ ok: true, bundle, owned, balance: bal - bundle.cost, coins_balance: bal - bundle.cost, equipped: { frame: firstFrame, title: nextTitle, name_style: firstStyle } });
     }
     if (path === '/api/shop/decorations/buy' && method === 'POST') {
       const u = await getSessionUser(req, env);
@@ -1458,7 +1499,7 @@ self.addEventListener('fetch', (e) => {
         env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'deco_purchase', ?, ?, ?)`).bind(uid(), u.id, -item.cost, item.id, `شراء ${item.label}`, ts),
         env.DB.prepare(`INSERT INTO user_decorations (user_id, frame, title, name_style, owned_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame, title=excluded.title, name_style=excluded.name_style, owned_json=excluded.owned_json, updated_at=excluded.updated_at`).bind(u.id, nextFrame, nextTitle, nextStyle, JSON.stringify(owned), ts)
       ]);
-      return json({ ok: true, item, owned, balance: bal - item.cost, equipped: { frame: nextFrame, title: nextTitle, name_style: nextStyle } });
+      return json({ ok: true, item, owned, balance: bal - item.cost, coins_balance: bal - item.cost, equipped: { frame: nextFrame, title: nextTitle, name_style: nextStyle } });
     }
     if (path === '/api/account/decorations' && method === 'POST') {
       const u = await getSessionUser(req, env);

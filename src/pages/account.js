@@ -200,7 +200,7 @@ export function renderAccountPage() {
           async function loadDecos() {
             try {
               var d = await window.ekgApi('/api/shop/decorations');
-              state.items = d.items || [];
+              state.items = (d.items || d.catalog || []).map(function(i){ return Object.assign({}, i, { price: i.price ?? i.cost ?? 0 }); });
               state.owned = new Set(d.owned || []);
               state.equipped = d.equipped || { frame: '', title: '', name_style: '' };
               render();

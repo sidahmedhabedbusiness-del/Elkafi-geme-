@@ -46,8 +46,17 @@ export function renderShopPage() {
         </div>
       </div>
 
+      <div class="card" style="margin-top:14px;border-color:rgba(251,191,36,0.55);background:linear-gradient(135deg,rgba(251,191,36,0.10),rgba(168,85,247,0.08));">
+        <h2 style="font-size:16px;font-weight:900;margin:0 0 6px;display:flex;align-items:center;gap:6px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+          عروض خاصة — باقات الزخارف والألقاب
+        </h2>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">وفّر حتى <strong>29%</strong> عند شراء باقة كاملة (إطار + لون اسم + لقب).</p>
+        <div id="decoBundlesGrid" class="grid-3" style="gap:10px;"><div class="empty">جاري تحميل العروض...</div></div>
+      </div>
+
       <div class="card" style="margin-top:14px;border-color:rgba(168,85,247,0.4);">
-        <h2 style="font-size:16px;font-weight:900;margin:0 0 6px;">✨ متجر الإطارات والألقاب بالكوينز</h2>
+        <h2 style="font-size:16px;font-weight:900;margin:0 0 6px;">متجر الإطارات والألقاب بالكوينز</h2>
         <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">اشترِ إطارات، خطوط أسماء، وألقاباً تظهر مباشرةً في <strong>الدردشة</strong> و<strong>لوحة الصدارة</strong>.</p>
         <div id="decoShopGrid" class="grid-3" style="gap:10px;"><div class="empty">جاري تحميل الزخارف...</div></div>
       </div>
@@ -135,32 +144,76 @@ export function renderShopPage() {
       });
 
       const decoGrid = document.getElementById('decoShopGrid');
+      const bundleGrid = document.getElementById('decoBundlesGrid');
       async function loadDecoShop() {
-        if (!decoGrid) return;
+        if (!decoGrid && !bundleGrid) return;
         try {
           const d = await window.ekgApi('/api/shop/decorations');
-          const items = d.items || [];
+          const items = (d.items || d.catalog || []).map((i) => ({ ...i, price: i.price ?? i.cost ?? 0 }));
+          const bundles = d.bundles || [];
           const owned = new Set(d.owned || []);
           const eq = d.equipped || {};
-          if (!items.length) { decoGrid.innerHTML = '<div class="empty">لا توجد عناصر متاحة حالياً</div>'; return; }
-          decoGrid.innerHTML = items.map((it) => {
-            const isOwned = owned.has(it.id);
-            const isEq = (it.type === 'frame' && eq.frame === it.id) || (it.type === 'name_style' && eq.name_style === it.id) || (it.type === 'title' && eq.title === it.label);
-            const prevCls = it.type === 'frame' ? it.id : (it.type === 'name_style' ? it.id : '');
-            const preview = it.type === 'title'
-              ? '<span class="badge badge-gold">' + window.ekgEsc(it.label) + '</span>'
-              : '<span class="' + window.ekgEsc(prevCls) + '" style="display:inline-block;padding:4px 10px;border-radius:10px;font-weight:900;font-size:13px;">' + window.ekgEsc(it.label) + '</span>';
-            const btnTxt = isEq ? 'مُفعّل ✓' : (isOwned ? 'تفعيل' : ('شراء • ' + it.price + ' 🪙'));
-            const btnCls = isEq ? 'btn btn-xs' : (isOwned ? 'btn btn-xs btn-cyan' : 'btn btn-primary btn-xs');
-            return '<div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;">' +
-              '<span class="badge">' + (it.type === 'frame' ? 'إطار' : (it.type === 'name_style' ? 'لون اسم' : 'لقب')) + '</span>' +
-              '<div>' + preview + '</div>' +
-              '<button class="' + btnCls + '" type="button" style="width:100%;" data-deco-id="' + window.ekgEsc(it.id) + '" data-deco-type="' + window.ekgEsc(it.type) + '" data-deco-label="' + window.ekgEsc(it.label) + '" data-deco-owned="' + (isOwned ? '1' : '0') + '"' + (isEq ? ' disabled' : '') + '>' + btnTxt + '</button>' +
-            '</div>';
-          }).join('');
+          if (bundleGrid) {
+            if (!bundles.length) { bundleGrid.innerHTML = '<div class="empty">لا توجد عروض حالياً</div>'; }
+            else {
+              bundleGrid.innerHTML = bundles.map((bn) => {
+                const allOwned = (bn.items || []).every((id) => owned.has(id));
+                const price = bn.price ?? bn.cost ?? 0;
+                const orig = bn.originalCost ?? price;
+                return '<div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;border-color:rgba(251,191,36,0.45);">' +
+                  '<span class="badge badge-gold">' + window.ekgEsc(bn.badge || 'عرض خاص') + '</span>' +
+                  '<div style="font-size:15px;font-weight:900;">' + window.ekgEsc(bn.label) + '</div>' +
+                  '<div style="font-size:11.5px;color:var(--muted);line-height:1.5;">' + window.ekgEsc(bn.desc || '') + '</div>' +
+                  '<div style="display:flex;align-items:center;gap:6px;font-weight:900;">' +
+                    '<span style="text-decoration:line-through;color:var(--muted);font-size:12px;">' + orig + '</span>' +
+                    '<span style="color:#fbbf24;font-size:16px;">' + price + ' كوينز</span>' +
+                  '</div>' +
+                  '<button class="' + (allOwned ? 'btn btn-xs' : 'btn btn-primary btn-xs') + '" type="button" style="width:100%;" data-bundle-id="' + window.ekgEsc(bn.id) + '"' + (allOwned ? ' disabled' : '') + '>' + (allOwned ? 'مملوكة بالكامل ✓' : 'شراء الباقة') + '</button>' +
+                '</div>';
+              }).join('');
+            }
+          }
+          if (decoGrid) {
+            if (!items.length) { decoGrid.innerHTML = '<div class="empty">لا توجد عناصر متاحة حالياً</div>'; return; }
+            decoGrid.innerHTML = items.map((it) => {
+              const isOwned = owned.has(it.id);
+              const isEq = (it.type === 'frame' && eq.frame === it.id) || (it.type === 'name_style' && eq.name_style === it.id) || (it.type === 'title' && eq.title === it.label);
+              const prevCls = it.type === 'frame' ? it.id : (it.type === 'name_style' ? it.id : '');
+              const preview = it.type === 'title'
+                ? '<span class="badge badge-gold">' + window.ekgEsc(it.label) + '</span>'
+                : '<span class="' + window.ekgEsc(prevCls) + '" style="display:inline-block;padding:4px 10px;border-radius:10px;font-weight:900;font-size:13px;">' + window.ekgEsc(it.label) + '</span>';
+              const btnTxt = isEq ? 'مُفعّل ✓' : (isOwned ? 'تفعيل' : ('شراء • ' + it.price + ' كوينز'));
+              const btnCls = isEq ? 'btn btn-xs' : (isOwned ? 'btn btn-xs btn-cyan' : 'btn btn-primary btn-xs');
+              return '<div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;">' +
+                '<span class="badge">' + (it.type === 'frame' ? 'إطار' : (it.type === 'name_style' ? 'لون اسم' : 'لقب')) + '</span>' +
+                '<div>' + preview + '</div>' +
+                '<button class="' + btnCls + '" type="button" style="width:100%;" data-deco-id="' + window.ekgEsc(it.id) + '" data-deco-type="' + window.ekgEsc(it.type) + '" data-deco-label="' + window.ekgEsc(it.label) + '" data-deco-owned="' + (isOwned ? '1' : '0') + '"' + (isEq ? ' disabled' : '') + '>' + btnTxt + '</button>' +
+              '</div>';
+            }).join('');
+          }
         } catch (e) {
-          decoGrid.innerHTML = '<div class="empty">تعذّر تحميل متجر الإطارات</div>';
+          if (decoGrid) decoGrid.innerHTML = '<div class="empty">تعذّر تحميل متجر الإطارات</div>';
+          if (bundleGrid) bundleGrid.innerHTML = '<div class="empty">تعذّر تحميل العروض</div>';
         }
+      }
+      if (bundleGrid) {
+        bundleGrid.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-bundle-id]');
+          if (!btn || btn.disabled) return;
+          btn.disabled = true;
+          try {
+            const res = await window.ekgApi('/api/shop/decorations/buy-bundle', { method: 'POST', body: { bundleId: btn.dataset.bundleId } });
+            if (res && (res.coins_balance !== undefined || res.balance !== undefined)) {
+              const el = document.getElementById('shopBal');
+              if (el) el.textContent = String(res.coins_balance ?? res.balance);
+            }
+            window.ekgToast('تم شراء الباقة وتفعيلها بنجاح!');
+            loadDecoShop();
+          } catch (err) {
+            window.ekgToast((err && err.message) || 'سجّل الدخول أولاً أو تأكد من رصيدك');
+            btn.disabled = false;
+          }
+        });
       }
       if (decoGrid) {
         decoGrid.addEventListener('click', async (e) => {
@@ -175,14 +228,14 @@ export function renderShopPage() {
             if (isOwned) {
               const payload = type === 'frame' ? { frame: id } : (type === 'name_style' ? { name_style: id } : { title: label });
               await window.ekgApi('/api/account/decorations', { method: 'POST', body: payload });
-              window.ekgToast('✨ تم تفعيل الزخرفة وتظهر الآن في الدردشة ولوحة الصدارة!');
+              window.ekgToast('تم تفعيل الزخرفة وتظهر الآن في الدردشة ولوحة الصدارة!');
             } else {
               const res = await window.ekgApi('/api/shop/decorations/buy', { method: 'POST', body: { itemId: id } });
-              if (res && res.coins_balance !== undefined) {
+              if (res && (res.coins_balance !== undefined || res.balance !== undefined)) {
                 const el = document.getElementById('shopBal');
-                if (el) el.textContent = String(res.coins_balance);
+                if (el) el.textContent = String(res.coins_balance ?? res.balance);
               }
-              window.ekgToast('🎉 تم الشراء والتفعيل بنجاح!');
+              window.ekgToast('تم الشراء والتفعيل بنجاح!');
             }
             loadDecoShop();
           } catch (err) {
@@ -190,8 +243,8 @@ export function renderShopPage() {
             btn.disabled = false;
           }
         });
-        loadDecoShop();
       }
+      loadDecoShop();
     })();
   `;
 
