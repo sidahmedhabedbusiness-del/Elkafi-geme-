@@ -132,7 +132,7 @@ export function renderShopPage() {
 
   return renderLayout({
     title: 'متجر الكوينز',
-    active: 'home',
+    active: 'shop',
     bodyHtml: body,
     pageScript: script,
     ogTitle: 'متجر الكوينز — الكافي للألعاب',
