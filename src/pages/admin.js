@@ -1592,6 +1592,7 @@ export function renderAdminPage() {
       $('admPrevClose').addEventListener('click', () => { $('admPrevModal').classList.remove('open'); $('admPrevFrame').src = 'about:blank'; });
 
       let adImgBlob = null;
+      let adImgName = 'ad.webp';
       $('adType').addEventListener('change', () => {
         const isCode = $('adType').value === 'adsense';
         $('adImageFields').style.display = isCode ? 'none' : 'block';
@@ -1599,11 +1600,19 @@ export function renderAdminPage() {
       });
       $('adImgFile').addEventListener('change', async () => {
         adImgBlob = null;
+        adImgName = 'ad.webp';
         const f = $('adImgFile').files[0];
         if (!f) { $('adImgPrev').style.display = 'none'; return; }
         const u = URL.createObjectURL(f); $('adImgPrev').src = u; $('adImgPrev').style.display = 'block';
         const isGif = f.type === 'image/gif' || /\.gif$/i.test(f.name || '');
-        if (isGif) return;
+        if (isGif) {
+          adImgName = f.name || 'ad.gif';
+          try {
+            const buf = await f.arrayBuffer();
+            adImgBlob = new Blob([buf], { type: 'image/gif' });
+          } catch {}
+          return;
+        }
         try {
           const img = new Image(); img.src = u;
           await new Promise((r, j) => { img.onload = r; img.onerror = j; });
@@ -1611,7 +1620,7 @@ export function renderAdminPage() {
           const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
           const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8));
-          if (b) adImgBlob = b;
+          if (b) { adImgBlob = b; adImgName = 'ad.webp'; }
         } catch {}
       });
       $('adForm').addEventListener('submit', async (e) => {
@@ -1620,10 +1629,14 @@ export function renderAdminPage() {
         try {
           let imageUrl = '';
           const adType = $('adType').value;
-          if (adType === 'image' && $('adImgFile').files[0]) {
+          if (adType === 'image' && (adImgBlob || $('adImgFile').files[0])) {
             const fd = new FormData();
-            const f = $('adImgFile').files[0];
-            fd.append('file', adImgBlob || new Blob([await f.arrayBuffer()], { type: f.type || 'image/png' }), adImgBlob ? 'ad.webp' : f.name);
+            if (adImgBlob) {
+              fd.append('file', adImgBlob, adImgName || 'ad.gif');
+            } else {
+              const f = $('adImgFile').files[0];
+              fd.append('file', new Blob([await f.arrayBuffer()], { type: f.type || 'image/png' }), f.name || 'ad.png');
+            }
             const up = await api('/api/admin/upload/ad-image', { method: 'POST', isForm: true, body: fd });
             imageUrl = up.url || '';
           }
