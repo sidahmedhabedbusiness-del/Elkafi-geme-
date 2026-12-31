@@ -142,6 +142,7 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY, coins_balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, delta INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'bonus', ref_id TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_decorations (user_id TEXT PRIMARY KEY, frame TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', name_style TEXT NOT NULL DEFAULT '', owned_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS crypto_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, currency TEXT NOT NULL, network TEXT NOT NULL, coins INTEGER NOT NULL, usd_amount REAL NOT NULL DEFAULT 0, wallet_address TEXT NOT NULL DEFAULT '', tx_hash TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referral_codes (user_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referrals (invitee_id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, code TEXT NOT NULL, ip_hint TEXT DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, verified_at INTEGER)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS reward_items (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', kind TEXT NOT NULL DEFAULT 'cosmetic', coin_cost INTEGER NOT NULL DEFAULT 100, mru_value INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT -1, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`),
@@ -1513,6 +1514,82 @@ self.addEventListener('fetch', (e) => {
       const title = titleItem ? titleItem.label : '';
       await env.DB.prepare(`INSERT INTO user_decorations (user_id, frame, title, name_style, owned_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame, title=excluded.title, name_style=excluded.name_style, updated_at=excluded.updated_at`).bind(u.id, frame, title, nameStyle, JSON.stringify(owned), nowSec()).run();
       return json({ ok: true, equipped: { frame, title, name_style: nameStyle } });
+    }
+
+    // CRYPTO PAYMENTS (DEPOSIT & WITHDRAW)
+    if (path === '/api/crypto/config' && method === 'GET') {
+      const wallets = {
+        usdt_bep20: String(await getSetting(env, 'crypto_wallet_usdt_bep20', '') || '').trim(),
+        bnb_bep20: String(await getSetting(env, 'crypto_wallet_bnb_bep20', '') || '').trim(),
+        usdt_trc20: String(await getSetting(env, 'crypto_wallet_usdt_trc20', '') || '').trim(),
+        ton: String(await getSetting(env, 'crypto_wallet_ton', '') || '').trim()
+      };
+      return json({
+        ok: true,
+        rateCoinsPerUsd: 100,
+        minDepositUsd: 1,
+        minWithdrawCoins: 500,
+        currencies: [
+          { id: 'usdt_bep20', symbol: 'USDT', network: 'BNB Chain (BEP-20)', address: wallets.usdt_bep20 },
+          { id: 'bnb_bep20', symbol: 'BNB', network: 'BNB Chain (BEP-20)', address: wallets.bnb_bep20 },
+          { id: 'usdt_trc20', symbol: 'USDT', network: 'TRON (TRC-20)', address: wallets.usdt_trc20 },
+          { id: 'ton', symbol: 'TON', network: 'TON Network', address: wallets.ton }
+        ]
+      });
+    }
+    if (path === '/api/crypto/requests' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      if (!u) return json({ ok: true, requests: [] });
+      const { results } = await env.DB.prepare(
+        `SELECT id, kind, currency, network, coins, usd_amount, wallet_address, tx_hash, status, admin_note, created_at
+         FROM crypto_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`
+      ).bind(u.id).all().catch(() => ({ results: [] }));
+      return json({ ok: true, requests: results || [] });
+    }
+    if (path === '/api/crypto/deposit' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً لإرسال طلب الإيداع', 401);
+      const b = await readJson(req);
+      const currency = String(b?.currency || 'USDT').toUpperCase().slice(0, 16);
+      const network = String(b?.network || 'BNB Chain (BEP-20)').slice(0, 40);
+      const coins = Math.floor(Number(b?.coins || 0));
+      const txHash = String(b?.txHash || '').trim().slice(0, 140);
+      if (coins < 100 || coins > 100000) return err('invalid_amount', 'الحد الأدنى للإيداع هو 100 كوينز (1$)', 400);
+      if (txHash.length < 8) return err('invalid_tx', 'أدخل رمز العملية (TxHash / TxID) للتحقق من التحويل', 400);
+      const usdAmount = Math.round((coins / 100) * 100) / 100;
+      const ts = nowSec();
+      const id = uid();
+      await env.DB.prepare(
+        `INSERT INTO crypto_requests (id, user_id, kind, currency, network, coins, usd_amount, wallet_address, tx_hash, status, admin_note, created_at, updated_at)
+         VALUES (?, ?, 'deposit', ?, ?, ?, ?, '', ?, 'pending', '', ?, ?)`
+      ).bind(id, u.id, currency, network, coins, usdAmount, txHash, ts, ts).run();
+      return json({ ok: true, id, status: 'pending', coins, usdAmount });
+    }
+    if (path === '/api/crypto/withdraw' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً لطلب السحب', 401);
+      const b = await readJson(req);
+      const currency = String(b?.currency || 'USDT').toUpperCase().slice(0, 16);
+      const network = String(b?.network || 'BNB Chain (BEP-20)').slice(0, 40);
+      const coins = Math.floor(Number(b?.coins || 0));
+      const walletAddress = String(b?.walletAddress || '').trim().slice(0, 140);
+      if (coins < 500) return err('min_withdraw', 'الحد الأدنى للسحب هو 500 كوينز (5$)', 400);
+      if (walletAddress.length < 16) return err('invalid_wallet', 'أدخل عنوان محفظة صحيحاً', 400);
+      const w = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const bal = Number(w?.coins_balance || 0);
+      if (bal < coins) return err('insufficient_coins', `رصيدك غير كافٍ (${bal} كوينز)`, 400);
+      const usdAmount = Math.round((coins / 100) * 100) / 100;
+      const ts = nowSec();
+      const id = uid();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE coin_wallets SET coins_balance = coins_balance - ?, updated_at = ? WHERE user_id = ?').bind(coins, ts, u.id),
+        env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'crypto_withdraw', ?, ?, ?)`).bind(uid(), u.id, -coins, id, `طلب سحب ${currency} (${network})`, ts),
+        env.DB.prepare(
+          `INSERT INTO crypto_requests (id, user_id, kind, currency, network, coins, usd_amount, wallet_address, tx_hash, status, admin_note, created_at, updated_at)
+           VALUES (?, ?, 'withdraw', ?, ?, ?, ?, ?, '', 'pending', '', ?, ?)`
+        ).bind(id, u.id, currency, network, coins, usdAmount, walletAddress, ts, ts)
+      ]);
+      return json({ ok: true, id, status: 'pending', balance: bal - coins, coins_balance: bal - coins, usdAmount });
     }
 
     // TELEGRAM OPENID CONNECT (OIDC) LOGIN

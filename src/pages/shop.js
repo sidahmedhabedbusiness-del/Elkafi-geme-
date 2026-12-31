@@ -61,6 +61,59 @@ export function renderShopPage() {
         <div id="decoShopGrid" class="grid-3" style="gap:10px;"><div class="empty">جاري تحميل الزخارف...</div></div>
       </div>
 
+      <div class="card" style="margin-top:14px;border-color:rgba(16,185,129,0.45);background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.06));">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h2 style="font-size:16px;font-weight:900;margin:0;display:flex;align-items:center;gap:6px;">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 17h.01"/></svg>
+            الدفع والسحب بالعملات المشفرة (Crypto)
+          </h2>
+          <div class="tabs" id="cryptoTabs" style="margin:0;">
+            <button class="tab-btn active" type="button" data-ctab="deposit">إيداع</button>
+            <button class="tab-btn" type="button" data-ctab="withdraw">سحب</button>
+          </div>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">سعر التحويل: <strong>1$ = 100 كوينز</strong> • الحد الأدنى للإيداع 1$ وللسحب 5$ (500 كوينز).</p>
+
+        <div id="cryptoDepositBox">
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <select class="input" id="cryptoDepCur" style="flex:1;min-width:160px;">
+              <option value="usdt_bep20">USDT — BNB Chain (BEP-20)</option>
+              <option value="bnb_bep20">BNB — BNB Chain (BEP-20)</option>
+              <option value="usdt_trc20">USDT — TRON (TRC-20)</option>
+              <option value="ton">TON — TON Network</option>
+            </select>
+            <input class="input" id="cryptoDepCoins" type="number" min="100" step="50" value="500" placeholder="عدد الكوينز" style="flex:1;min-width:120px;" />
+          </div>
+          <div id="cryptoDepAddrBox" style="padding:10px;border-radius:12px;background:rgba(0,0,0,0.25);border:1px solid var(--border);margin-bottom:8px;">
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;">عنوان المحفظة للإيداع (<span id="cryptoDepNet">BNB Chain BEP-20</span>):</div>
+            <div style="font-family:monospace;font-size:12px;word-break:break-all;font-weight:700;color:#fde68a;" id="cryptoDepAddr">جاري التحميل...</div>
+            <button class="btn btn-xs" type="button" id="cryptoCopyAddr" style="margin-top:6px;">نسخ العنوان</button>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <input class="input" id="cryptoTxHash" type="text" placeholder="أدخل رمز العملية (TxHash / TxID) بعد التحويل" style="flex:1;min-width:200px;" />
+            <button class="btn btn-primary" type="button" id="cryptoDepBtn">تأكيد الإيداع</button>
+          </div>
+        </div>
+
+        <div id="cryptoWithdrawBox" style="display:none;">
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <select class="input" id="cryptoWdCur" style="flex:1;min-width:160px;">
+              <option value="usdt_bep20">USDT — BNB Chain (BEP-20)</option>
+              <option value="bnb_bep20">BNB — BNB Chain (BEP-20)</option>
+              <option value="usdt_trc20">USDT — TRON (TRC-20)</option>
+              <option value="ton">TON — TON Network</option>
+            </select>
+            <input class="input" id="cryptoWdCoins" type="number" min="500" step="50" value="500" placeholder="عدد الكوينز" style="flex:1;min-width:120px;" />
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <input class="input" id="cryptoWdAddr" type="text" placeholder="عنوان محفظتك للاستلام" style="flex:1;min-width:200px;" />
+            <button class="btn btn-primary" type="button" id="cryptoWdBtn">طلب السحب</button>
+          </div>
+        </div>
+
+        <div id="cryptoHistory" style="margin-top:12px;font-size:12px;color:var(--muted);"></div>
+      </div>
+
       <div class="card" style="margin-top:14px;">
         <h2 style="font-size:15px;font-weight:900;margin:0 0 8px;">كيف تحصل على كوينز مجاناً؟</h2>
         <div style="font-size:13px;color:var(--muted);line-height:1.8;">
@@ -245,6 +298,94 @@ export function renderShopPage() {
         });
       }
       loadDecoShop();
+
+      // Crypto Deposit / Withdraw logic
+      let cryptoCfg = { currencies: [] };
+      const cTabs = document.querySelectorAll('#cryptoTabs [data-ctab]');
+      const cDepBox = document.getElementById('cryptoDepositBox');
+      const cWdBox = document.getElementById('cryptoWithdrawBox');
+      cTabs.forEach((b) => b.addEventListener('click', () => {
+        cTabs.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        const isDep = b.dataset.ctab === 'deposit';
+        if (cDepBox) cDepBox.style.display = isDep ? '' : 'none';
+        if (cWdBox) cWdBox.style.display = isDep ? 'none' : '';
+      }));
+
+      function updateDepAddr() {
+        const sel = document.getElementById('cryptoDepCur');
+        const addrEl = document.getElementById('cryptoDepAddr');
+        const netEl = document.getElementById('cryptoDepNet');
+        if (!sel || !addrEl) return;
+        const cur = (cryptoCfg.currencies || []).find((c) => c.id === sel.value);
+        if (netEl) netEl.textContent = cur ? cur.network : '';
+        addrEl.textContent = (cur && cur.address) ? cur.address : 'لم يتم تعيين عنوان المحفظة من لوحة الإدارة بعد';
+      }
+      const depSel = document.getElementById('cryptoDepCur');
+      if (depSel) depSel.addEventListener('change', updateDepAddr);
+
+      const copyBtn = document.getElementById('cryptoCopyAddr');
+      if (copyBtn) copyBtn.addEventListener('click', async () => {
+        const txt = (document.getElementById('cryptoDepAddr') || {}).textContent || '';
+        if (!txt || txt.includes('لم يتم')) return;
+        try { await navigator.clipboard.writeText(txt); window.ekgToast('تم نسخ العنوان بنجاح'); } catch { window.ekgToast(txt); }
+      });
+
+      async function loadCrypto() {
+        try {
+          cryptoCfg = await window.ekgApi('/api/crypto/config');
+          updateDepAddr();
+        } catch {}
+        try {
+          const r = await window.ekgApi('/api/crypto/requests');
+          const list = r.requests || [];
+          const h = document.getElementById('cryptoHistory');
+          if (!h) return;
+          if (!list.length) { h.innerHTML = ''; return; }
+          const stMap = { pending: 'قيد المراجعة', approved: 'مكتمل ✓', rejected: 'مرفوض' };
+          h.innerHTML = '<div style="font-weight:800;margin-bottom:6px;color:var(--text);">آخر طلباتك:</div>' +
+            list.slice(0, 5).map((x) => '<div class="row" style="justify-content:space-between;padding:5px 0;border-top:1px solid var(--border);">' +
+              '<span>' + (x.kind === 'deposit' ? 'إيداع' : 'سحب') + ' • ' + x.coins + ' كوينز (' + window.ekgEsc(x.currency) + ')</span>' +
+              '<span class="badge">' + (stMap[x.status] || x.status) + '</span></div>').join('');
+        } catch {}
+      }
+
+      const depBtn = document.getElementById('cryptoDepBtn');
+      if (depBtn) depBtn.addEventListener('click', async () => {
+        const sel = document.getElementById('cryptoDepCur');
+        const cur = (cryptoCfg.currencies || []).find((c) => c.id === (sel && sel.value)) || { symbol: 'USDT', network: 'BNB Chain (BEP-20)' };
+        const coins = Math.floor(Number((document.getElementById('cryptoDepCoins') || {}).value) || 0);
+        const txHash = ((document.getElementById('cryptoTxHash') || {}).value || '').trim();
+        depBtn.disabled = true;
+        try {
+          await window.ekgApi('/api/crypto/deposit', { method: 'POST', body: { currency: cur.symbol, network: cur.network, coins, txHash } });
+          window.ekgToast('تم إرسال طلب الإيداع بنجاح! قيد المراجعة.');
+          document.getElementById('cryptoTxHash').value = '';
+          loadCrypto();
+        } catch (e) { window.ekgToast((e && e.message) || 'تعذّر إرسال الطلب'); }
+        finally { depBtn.disabled = false; }
+      });
+
+      const wdBtn = document.getElementById('cryptoWdBtn');
+      if (wdBtn) wdBtn.addEventListener('click', async () => {
+        const sel = document.getElementById('cryptoWdCur');
+        const cur = (cryptoCfg.currencies || []).find((c) => c.id === (sel && sel.value)) || { symbol: 'USDT', network: 'BNB Chain (BEP-20)' };
+        const coins = Math.floor(Number((document.getElementById('cryptoWdCoins') || {}).value) || 0);
+        const walletAddress = ((document.getElementById('cryptoWdAddr') || {}).value || '').trim();
+        wdBtn.disabled = true;
+        try {
+          const res = await window.ekgApi('/api/crypto/withdraw', { method: 'POST', body: { currency: cur.symbol, network: cur.network, coins, walletAddress } });
+          if (res && (res.coins_balance !== undefined || res.balance !== undefined)) {
+            const el = document.getElementById('shopBal');
+            if (el) el.textContent = String(res.coins_balance ?? res.balance);
+          }
+          window.ekgToast('تم إرسال طلب السحب بنجاح!');
+          document.getElementById('cryptoWdAddr').value = '';
+          loadCrypto();
+        } catch (e) { window.ekgToast((e && e.message) || 'تعذّر إرسال طلب السحب'); }
+        finally { wdBtn.disabled = false; }
+      });
+      loadCrypto();
     })();
   `;
 
