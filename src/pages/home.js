@@ -201,13 +201,15 @@ export function renderHomePage() {
           try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {}
         } else {
           const href = window.ekgSafeHref(ad.cta_url);
-          slot.innerHTML = '<div class="ad-clean">' +
-            '<div class="row" style="flex:1;min-width:180px;">' +
-            (ad.image_url ? '<img src="' + window.ekgEsc(ad.image_url) + '" alt="" style="width:56px;height:40px;object-fit:cover;border-radius:8px;" />' : '') +
-            '<div><div style="font-weight:800;font-size:13.5px;">' + window.ekgEsc(ad.title) + '</div>' +
-            (ad.description ? '<div style="font-size:11.5px;color:var(--muted);">' + window.ekgEsc(ad.description) + '</div>' : '') + '</div></div>' +
-            (href !== '#' ? '<a class="btn btn-soft btn-sm" id="homeBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(href) + '">' + window.ekgEsc(ad.cta_text || 'زيارة') + '</a>' : '') +
-            '</div>';
+          if (ad.image_url) {
+            slot.innerHTML = '<div style="display:flex;justify-content:center;padding:6px 0;">' +
+              '<a id="homeBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(href) + '" style="display:block;width:300px;height:250px;border-radius:12px;overflow:hidden;border:1px solid var(--border);background:rgba(0,0,0,0.2);cursor:pointer;">' +
+                '<img src="' + window.ekgEsc(ad.image_url) + '" alt="' + window.ekgEsc(ad.title || 'إعلان') + '" style="width:300px;height:250px;object-fit:cover;display:block;" />' +
+              '</a></div>';
+          } else {
+            slot.innerHTML = '<a id="homeBannerCta" target="_blank" rel="noopener" href="' + window.ekgEsc(href) + '" class="ad-clean" style="text-decoration:none;color:inherit;justify-content:center;cursor:pointer;">' +
+              '<div style="font-weight:800;font-size:13.5px;">' + window.ekgEsc(ad.title) + '</div></a>';
+          }
           const c = document.getElementById('homeBannerCta');
           if (c) c.onclick = () => fetch('/api/ads/' + encodeURIComponent(ad.id) + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'click' }) }).catch(() => {});
         }
