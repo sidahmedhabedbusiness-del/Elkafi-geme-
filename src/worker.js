@@ -1519,11 +1519,13 @@ self.addEventListener('fetch', (e) => {
     // CRYPTO PAYMENTS (DEPOSIT & WITHDRAW)
     if (path === '/api/crypto/config' && method === 'GET') {
       const DEFAULT_BEP20 = '0x4396099dE67341b80A6577490D1a422971812b56';
+      const DEFAULT_TRC20 = 'TBDXZdJFBSDTQSUJ9uPGnt6gW29wHpqtja';
+      const DEFAULT_TON = 'UQB3Xh3TooGrFXfFjpq7mjiMp-Ldf4Y-wypgcIPWo2_jsua3';
       const wallets = {
         usdt_bep20: String(await getSetting(env, 'crypto_wallet_usdt_bep20', DEFAULT_BEP20) || DEFAULT_BEP20).trim(),
         bnb_bep20: String(await getSetting(env, 'crypto_wallet_bnb_bep20', DEFAULT_BEP20) || DEFAULT_BEP20).trim(),
-        usdt_trc20: String(await getSetting(env, 'crypto_wallet_usdt_trc20', '') || '').trim(),
-        ton: String(await getSetting(env, 'crypto_wallet_ton', '') || '').trim()
+        usdt_trc20: String(await getSetting(env, 'crypto_wallet_usdt_trc20', DEFAULT_TRC20) || DEFAULT_TRC20).trim(),
+        ton: String(await getSetting(env, 'crypto_wallet_ton', DEFAULT_TON) || DEFAULT_TON).trim()
       };
       return json({
         ok: true,
