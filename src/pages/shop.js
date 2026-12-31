@@ -358,8 +358,16 @@ export function renderShopPage() {
         const txHash = ((document.getElementById('cryptoTxHash') || {}).value || '').trim();
         depBtn.disabled = true;
         try {
-          await window.ekgApi('/api/crypto/deposit', { method: 'POST', body: { currency: cur.symbol, network: cur.network, coins, txHash } });
-          window.ekgToast('تم إرسال طلب الإيداع بنجاح! قيد المراجعة.');
+          const res = await window.ekgApi('/api/crypto/deposit', { method: 'POST', body: { currency: cur.symbol, network: cur.network, coins, txHash } });
+          if (res && res.autoVerified) {
+            if (res.coins_balance !== null && res.coins_balance !== undefined) {
+              const el = document.getElementById('shopBal');
+              if (el) el.textContent = String(res.coins_balance);
+            }
+            window.ekgToast('تم التحقق التلقائي من TxHash وإضافة الكوينز فوراً!');
+          } else {
+            window.ekgToast('تم إرسال طلب الإيداع! سيتم مراجعته أو تأكيده قريباً.');
+          }
           document.getElementById('cryptoTxHash').value = '';
           loadCrypto();
         } catch (e) { window.ekgToast((e && e.message) || 'تعذّر إرسال الطلب'); }

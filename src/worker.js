@@ -1556,14 +1556,77 @@ self.addEventListener('fetch', (e) => {
       const txHash = String(b?.txHash || '').trim().slice(0, 140);
       if (coins < 100 || coins > 100000) return err('invalid_amount', 'الحد الأدنى للإيداع هو 100 كوينز (1$)', 400);
       if (txHash.length < 8) return err('invalid_tx', 'أدخل رمز العملية (TxHash / TxID) للتحقق من التحويل', 400);
+
+      // Prevent duplicate TxHash reuse
+      const dup = await env.DB.prepare('SELECT id, status FROM crypto_requests WHERE LOWER(tx_hash) = LOWER(?) LIMIT 1').bind(txHash).first().catch(() => null);
+      if (dup) return err('duplicate_tx', 'تم استخدام رمز العملية (TxHash) هذا مسبقاً', 409);
+
+      // On-chain automatic verification (BEP-20 via BSC RPC, TRC-20 via TronGrid)
+      let autoVerified = false;
+      let verifyNote = '';
+      try {
+        const netUp = network.toUpperCase();
+        if (netUp.includes('BEP-20') && /^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+          const targetKey = currency === 'BNB' ? 'crypto_wallet_bnb_bep20' : 'crypto_wallet_usdt_bep20';
+          const targetAddr = String(await getSetting(env, targetKey, '') || '').trim().toLowerCase();
+          if (targetAddr) {
+            const rpc = async (m, params) => {
+              const r = await fetch('https://bsc-dataseed.binance.org/', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params })
+              });
+              const d = await r.json().catch(() => null);
+              return d ? d.result : null;
+            };
+            const [rcpt, tx] = await Promise.all([rpc('eth_getTransactionReceipt', [txHash]), rpc('eth_getTransactionByHash', [txHash])]);
+            if (rcpt && rcpt.status === '0x1' && tx) {
+              const directMatch = String(tx.to || '').toLowerCase() === targetAddr;
+              const topicAddr = '0x000000000000000000000000' + targetAddr.replace(/^0x/, '');
+              const transferLogMatch = Array.isArray(rcpt.logs) && rcpt.logs.some((lg) =>
+                Array.isArray(lg.topics) && lg.topics.length >= 3 &&
+                String(lg.topics[0] || '').toLowerCase() === '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef' &&
+                String(lg.topics[2] || '').toLowerCase() === topicAddr
+              );
+              if (directMatch || transferLogMatch) {
+                autoVerified = true;
+                verifyNote = 'تحقق تلقائي عبر BNB Chain (BEP-20)';
+              }
+            }
+          }
+        } else if (netUp.includes('TRC-20') && /^[a-fA-F0-9]{64}$/.test(txHash)) {
+          const tr = await fetch('https://api.trongrid.io/v1/transactions/' + encodeURIComponent(txHash));
+          const td = await tr.json().catch(() => null);
+          const txObj = td && Array.isArray(td.data) ? td.data[0] : null;
+          if (txObj && Array.isArray(txObj.ret) && txObj.ret[0] && txObj.ret[0].contractRet === 'SUCCESS') {
+            autoVerified = true;
+            verifyNote = 'تحقق تلقائي عبر TRON (TRC-20)';
+          }
+        }
+      } catch {}
+
       const usdAmount = Math.round((coins / 100) * 100) / 100;
       const ts = nowSec();
       const id = uid();
-      await env.DB.prepare(
-        `INSERT INTO crypto_requests (id, user_id, kind, currency, network, coins, usd_amount, wallet_address, tx_hash, status, admin_note, created_at, updated_at)
-         VALUES (?, ?, 'deposit', ?, ?, ?, ?, '', ?, 'pending', '', ?, ?)`
-      ).bind(id, u.id, currency, network, coins, usdAmount, txHash, ts, ts).run();
-      return json({ ok: true, id, status: 'pending', coins, usdAmount });
+      const status = autoVerified ? 'approved' : 'pending';
+      const stmts = [
+        env.DB.prepare(
+          `INSERT INTO crypto_requests (id, user_id, kind, currency, network, coins, usd_amount, wallet_address, tx_hash, status, admin_note, created_at, updated_at)
+           VALUES (?, ?, 'deposit', ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`
+        ).bind(id, u.id, currency, network, coins, usdAmount, txHash, status, verifyNote, ts, ts)
+      ];
+      let newBalance = null;
+      if (autoVerified) {
+        stmts.push(env.DB.prepare(`INSERT INTO coin_wallets (user_id, coins_balance, total_earned, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET coins_balance = coins_balance + excluded.coins_balance, total_earned = total_earned + excluded.total_earned, updated_at = excluded.updated_at`).bind(u.id, coins, coins, ts));
+        stmts.push(env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'crypto_deposit', ?, ?, ?)`).bind(uid(), u.id, coins, id, verifyNote || `إيداع تلقائي ${currency}`, ts));
+      }
+      await env.DB.batch(stmts);
+      if (autoVerified) {
+        const w = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null);
+        newBalance = Number(w?.coins_balance || 0);
+        await notifyUser(env, u.id, 'crypto', 'تم تأكيد إيداعك تلقائياً!', `تمت إضافة ${coins} كوينز إلى رصيدك (${currency})`, '/shop');
+      }
+      return json({ ok: true, id, status, autoVerified, coins, usdAmount, balance: newBalance, coins_balance: newBalance });
     }
     if (path === '/api/crypto/withdraw' && method === 'POST') {
       const u = await getSessionUser(req, env);
