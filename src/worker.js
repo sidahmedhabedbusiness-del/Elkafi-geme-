@@ -141,6 +141,7 @@ async function ensureV6Schema(env) {
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS pvp_rooms (code TEXT PRIMARY KEY, game_id TEXT NOT NULL, state_json TEXT NOT NULL DEFAULT '{}', turn TEXT NOT NULL DEFAULT 'h', host_id TEXT NOT NULL, guest_id TEXT, host_score INTEGER NOT NULL DEFAULT 0, guest_score INTEGER NOT NULL DEFAULT 0, winner TEXT, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY, coins_balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, delta INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'bonus', ref_id TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER NOT NULL)`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_decorations (user_id TEXT PRIMARY KEY, frame TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', name_style TEXT NOT NULL DEFAULT '', owned_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referral_codes (user_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS referrals (invitee_id TEXT PRIMARY KEY, inviter_id TEXT NOT NULL, code TEXT NOT NULL, ip_hint TEXT DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, verified_at INTEGER)`),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS reward_items (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, description_ar TEXT DEFAULT '', kind TEXT NOT NULL DEFAULT 'cosmetic', coin_cost INTEGER NOT NULL DEFAULT 100, mru_value INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT -1, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`),
@@ -1401,6 +1402,78 @@ self.addEventListener('fetch', (e) => {
       return json({ ok: true, invoiceUrl: invRes.result, pack });
     }
 
+    // PROFILE DECORATIONS SHOP (COINS)
+    const DECO_CATALOG = [
+      { id: 'frame-bronze', type: 'frame', label: '🥉 برونزي', cost: 25 },
+      { id: 'frame-cyan', type: 'frame', label: '💎 نيون سماوي', cost: 40 },
+      { id: 'frame-emerald', type: 'frame', label: '💚 زمردي', cost: 40 },
+      { id: 'frame-fire', type: 'frame', label: '🔥 ناري', cost: 60 },
+      { id: 'frame-purple', type: 'frame', label: '🌌 مجري', cost: 60 },
+      { id: 'frame-pink', type: 'frame', label: '🌸 سايبر', cost: 60 },
+      { id: 'frame-volt', type: 'frame', label: '⚡ كهربائي', cost: 75 },
+      { id: 'frame-eclipse', type: 'frame', label: '🌑 كسوف', cost: 80 },
+      { id: 'frame-gold', type: 'frame', label: '👑 ذهبي ملكي', cost: 100 },
+      { id: 'frame-diamond', type: 'frame', label: '❄️ ألماسي', cost: 120 },
+      { id: 'frame-rainbow', type: 'frame', label: '🌈 قوس قزح', cost: 150 },
+      { id: 'name-cyan', type: 'name_style', label: 'اسم سماوي', cost: 30 },
+      { id: 'name-emerald', type: 'name_style', label: 'اسم زمردي', cost: 30 },
+      { id: 'name-fire', type: 'name_style', label: 'اسم ناري', cost: 45 },
+      { id: 'name-purple', type: 'name_style', label: 'اسم بنفسجي', cost: 45 },
+      { id: 'name-gold', type: 'name_style', label: 'اسم ذهبي', cost: 80 },
+      { id: 'title_king', type: 'title', label: '👑 ملك الساحة', cost: 90 },
+      { id: 'title_sniper', type: 'title', label: '🎯 القناص', cost: 50 },
+      { id: 'title_chess', type: 'title', label: '♟️ أستاذ الشطرنج', cost: 50 },
+      { id: 'title_vip', type: 'title', label: '💎 VIP', cost: 150 }
+    ];
+    if (path === '/api/shop/decorations' && method === 'GET') {
+      const u = await getSessionUser(req, env);
+      let row = null, balance = 0;
+      if (u) {
+        row = await env.DB.prepare('SELECT frame, title, name_style, owned_json FROM user_decorations WHERE user_id = ?').bind(u.id).first().catch(() => null);
+        const w = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null);
+        balance = Number(w?.coins_balance || 0);
+      }
+      const owned = row ? JSON.parse(row.owned_json || '[]') : [];
+      return json({ ok: true, catalog: DECO_CATALOG, owned, equipped: { frame: row?.frame || '', title: row?.title || '', name_style: row?.name_style || '' }, balance });
+    }
+    if (path === '/api/shop/decorations/buy' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً للشراء', 401);
+      const b = await readJson(req);
+      const item = DECO_CATALOG.find((x) => x.id === String(b?.itemId || ''));
+      if (!item) return err('not_found', 'العنصر غير موجود', 404);
+      const row = await env.DB.prepare('SELECT frame, title, name_style, owned_json FROM user_decorations WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const owned = row ? JSON.parse(row.owned_json || '[]') : [];
+      if (owned.includes(item.id)) return json({ ok: true, alreadyOwned: true, item, owned });
+      const w = await env.DB.prepare('SELECT coins_balance FROM coin_wallets WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const bal = Number(w?.coins_balance || 0);
+      if (bal < item.cost) return err('insufficient_coins', `رصيدك غير كافٍ (${bal} كوينز). تحتاج ${item.cost} كوينز.`, 400);
+      owned.push(item.id);
+      const ts = nowSec();
+      const nextFrame = item.type === 'frame' ? item.id : (row?.frame || '');
+      const nextTitle = item.type === 'title' ? item.label : (row?.title || '');
+      const nextStyle = item.type === 'name_style' ? item.id : (row?.name_style || '');
+      await env.DB.batch([
+        env.DB.prepare('UPDATE coin_wallets SET coins_balance = coins_balance - ?, updated_at = ? WHERE user_id = ?').bind(item.cost, ts, u.id),
+        env.DB.prepare(`INSERT INTO coin_transactions (id, user_id, delta, kind, ref_id, note, created_at) VALUES (?, ?, ?, 'deco_purchase', ?, ?, ?)`).bind(uid(), u.id, -item.cost, item.id, `شراء ${item.label}`, ts),
+        env.DB.prepare(`INSERT INTO user_decorations (user_id, frame, title, name_style, owned_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame, title=excluded.title, name_style=excluded.name_style, owned_json=excluded.owned_json, updated_at=excluded.updated_at`).bind(u.id, nextFrame, nextTitle, nextStyle, JSON.stringify(owned), ts)
+      ]);
+      return json({ ok: true, item, owned, balance: bal - item.cost, equipped: { frame: nextFrame, title: nextTitle, name_style: nextStyle } });
+    }
+    if (path === '/api/account/decorations' && method === 'POST') {
+      const u = await getSessionUser(req, env);
+      if (!u) return err('auth_required', 'سجّل الدخول أولاً', 401);
+      const b = await readJson(req);
+      const row = await env.DB.prepare('SELECT owned_json FROM user_decorations WHERE user_id = ?').bind(u.id).first().catch(() => null);
+      const owned = row ? JSON.parse(row.owned_json || '[]') : [];
+      const frame = b?.frame && owned.includes(b.frame) ? String(b.frame) : '';
+      const nameStyle = b?.name_style && owned.includes(b.name_style) ? String(b.name_style) : '';
+      const titleItem = DECO_CATALOG.find((x) => x.type === 'title' && x.label === b?.title && owned.includes(x.id));
+      const title = titleItem ? titleItem.label : '';
+      await env.DB.prepare(`INSERT INTO user_decorations (user_id, frame, title, name_style, owned_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame, title=excluded.title, name_style=excluded.name_style, updated_at=excluded.updated_at`).bind(u.id, frame, title, nameStyle, JSON.stringify(owned), nowSec()).run();
+      return json({ ok: true, equipped: { frame, title, name_style: nameStyle } });
+    }
+
     // TELEGRAM OPENID CONNECT (OIDC) LOGIN
     if (path === '/api/auth/telegram/start' && method === 'GET') {
       const clientId = String(await getSetting(env, 'telegram_oidc_client_id', '9255490152')).trim();
@@ -2495,8 +2568,10 @@ self.addEventListener('fetch', (e) => {
     if (path === '/api/leaderboard/global' && method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT u.id, u.display_name, u.xp, u.role, COALESCE(s.current_streak, 0) AS streak,
-         (SELECT COUNT(*) FROM user_achievements a WHERE a.user_id = u.id) AS badges_count
+         (SELECT COUNT(*) FROM user_achievements a WHERE a.user_id = u.id) AS badges_count,
+         COALESCE(d.frame, '') AS frame, COALESCE(d.title, '') AS deco_title, COALESCE(d.name_style, '') AS name_style
          FROM users u LEFT JOIN user_streaks s ON s.user_id = u.id
+         LEFT JOIN user_decorations d ON d.user_id = u.id
          WHERE u.is_suspended = 0 ORDER BY u.xp DESC LIMIT 20`
       ).all().catch(() => ({ results: [] }));
       return json({ players: results || [] });
@@ -2506,8 +2581,10 @@ self.addEventListener('fetch', (e) => {
     if (path === '/api/chat/messages' && method === 'GET') {
       const room = String(url.searchParams.get('room') || 'global').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 48) || 'global';
       const { results } = await env.DB.prepare(
-        `SELECT m.id, m.user_id, m.message, m.created_at, u.display_name, u.role, u.xp
+        `SELECT m.id, m.user_id, m.message, m.created_at, u.display_name, u.role, u.xp,
+         COALESCE(d.frame, '') AS frame, COALESCE(d.title, '') AS deco_title, COALESCE(d.name_style, '') AS name_style
          FROM chat_messages m JOIN users u ON u.id = m.user_id
+         LEFT JOIN user_decorations d ON d.user_id = m.user_id
          WHERE m.room = ? ORDER BY m.created_at DESC LIMIT 60`
       ).bind(room).all().catch(() => ({ results: [] }));
       return json({ messages: (results || []).reverse() });
@@ -3053,13 +3130,17 @@ self.addEventListener('fetch', (e) => {
       const cutoff = period === 'week' ? nowSec() - 7 * 86400 : 0;
       const { results } = cutoff
         ? await env.DB.prepare(
-            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
+            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp,
+             COALESCE(d.frame, '') AS frame, COALESCE(d.title, '') AS deco_title, COALESCE(d.name_style, '') AS name_style
              FROM game_best_scores l JOIN users u ON u.id = l.user_id
+             LEFT JOIN user_decorations d ON d.user_id = l.user_id
              WHERE l.game_id = ? AND l.updated_at >= ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
           ).bind(lm[1], cutoff).all().catch(() => ({ results: [] }))
         : await env.DB.prepare(
-            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp
+            `SELECT l.user_id, l.score, l.updated_at, u.display_name, u.xp,
+             COALESCE(d.frame, '') AS frame, COALESCE(d.title, '') AS deco_title, COALESCE(d.name_style, '') AS name_style
              FROM game_best_scores l JOIN users u ON u.id = l.user_id
+             LEFT JOIN user_decorations d ON d.user_id = l.user_id
              WHERE l.game_id = ? ORDER BY l.score DESC, l.updated_at ASC LIMIT 20`
           ).bind(lm[1]).all().catch(() => ({ results: [] }));
       let scores = results || [];

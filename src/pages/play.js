@@ -612,7 +612,12 @@ export function renderPlayPage(ogMeta = {}, playOrigin = 'https://play.elkafi.ap
           else { $('myRankBanner').style.display = 'none'; }
           if (!list.length) { $('lbList').innerHTML = '<div class="empty">' + (lbPeriod === 'week' ? 'لا توجد نتائج هذا الأسبوع بعد' : 'كن أول من يسجل نتيجة!') + '</div>'; return; }
           const m = ['🥇', '🥈', '🥉'];
-          $('lbList').innerHTML = list.map((r, i) => '<div class="lb-row ' + (me && r.user_id === me.id ? 'me' : '') + '"><div class="row"><strong>' + (m[i] || (i + 1)) + '</strong><a href="/u/' + encodeURIComponent(r.user_id) + '" style="color:inherit;text-decoration:none;font-weight:800;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a></div><strong style="color:var(--accent);">' + Number(r.score || 0).toLocaleString() + '</strong></div>').join('');
+          $('lbList').innerHTML = list.map((r, i) => {
+            const frameCls = r.frame ? ' ' + window.ekgEsc(r.frame) : '';
+            const nameCls = r.name_style ? ' ' + window.ekgEsc(r.name_style) : '';
+            const decoTitle = r.deco_title ? ' <span class="badge badge-gold" style="font-size:10px;">' + window.ekgEsc(r.deco_title) + '</span>' : '';
+            return '<div class="lb-row ' + (me && r.user_id === me.id ? 'me' : '') + frameCls + '"><div class="row"><strong>' + (m[i] || (i + 1)) + '</strong><a href="/u/' + encodeURIComponent(r.user_id) + '" class="' + nameCls.trim() + '" style="color:inherit;text-decoration:none;font-weight:800;">' + window.ekgEsc(r.display_name || 'لاعب') + '</a>' + decoTitle + '</div><strong style="color:var(--accent);">' + Number(r.score || 0).toLocaleString() + '</strong></div>';
+          }).join('');
         } catch {}
       }
       $('lbPeriodAll').addEventListener('click', () => {

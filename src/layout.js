@@ -279,6 +279,22 @@ ${jsonLd ? `<script type="application/ld+json">${jsonLd}</script>` : ''}
   }
   .dock-item svg { width: 20px; height: 20px; }
   .dock-item.active { color: var(--accent); background: var(--accent-soft); }
+  .frame-gold { box-shadow: 0 0 0 3px #fbbf24, 0 0 14px rgba(251,191,36,.6) !important; }
+  .frame-cyan { box-shadow: 0 0 0 3px #38bdf8, 0 0 14px rgba(56,189,248,.65) !important; }
+  .frame-fire { box-shadow: 0 0 0 3px #f43f5e, 0 0 14px rgba(244,63,94,.65) !important; }
+  .frame-emerald { box-shadow: 0 0 0 3px #22c55e, 0 0 14px rgba(34,197,94,.6) !important; }
+  .frame-purple { box-shadow: 0 0 0 3px #a855f7, 0 0 14px rgba(168,85,247,.65) !important; }
+  .frame-rainbow { box-shadow: 0 0 0 3px #ec4899, 0 0 16px rgba(56,189,248,.55) !important; }
+  .frame-diamond { box-shadow: 0 0 0 3px #e0f2fe, 0 0 14px rgba(186,230,253,.7) !important; }
+  .frame-bronze { box-shadow: 0 0 0 3px #d97706, 0 0 12px rgba(217,119,6,.55) !important; }
+  .frame-pink { box-shadow: 0 0 0 3px #f472b6, 0 0 14px rgba(244,114,182,.65) !important; }
+  .frame-volt { box-shadow: 0 0 0 3px #eab308, 0 0 14px rgba(234,179,8,.65) !important; }
+  .frame-eclipse { box-shadow: 0 0 0 3px #475569, 0 0 16px rgba(15,23,42,.9) !important; }
+  .name-gold { background: linear-gradient(90deg,#fde68a,#f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
+  .name-cyan { background: linear-gradient(90deg,#7dd3fc,#0ea5e9); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
+  .name-fire { background: linear-gradient(90deg,#fda4af,#f43f5e,#f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
+  .name-emerald { background: linear-gradient(90deg,#86efac,#10b981); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
+  .name-purple { background: linear-gradient(90deg,#e9d5ff,#a855f7,#ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
   .acc-dot { display: none; position: absolute; top: 5px; left: calc(50% - 14px); width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
   .has-unread .acc-dot { display: block; }
 

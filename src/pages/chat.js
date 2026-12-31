@@ -48,9 +48,12 @@ export function renderChatPage() {
           $('chatFeed').innerHTML = list.map((m) => {
             const isMe = user && m.user_id === user.id;
             const role = m.role === 'admin' ? '<span class="badge badge-danger">إدارة</span>' : (m.role === 'dev' ? '<span class="badge badge-cyan">مطور</span>' : '');
+            const decoTitle = m.deco_title ? '<span class="badge badge-gold" style="font-size:10px;">' + window.ekgEsc(m.deco_title) + '</span>' : '';
+            const frameCls = m.frame ? ' ' + window.ekgEsc(m.frame) : '';
+            const nameCls = m.name_style ? ' ' + window.ekgEsc(m.name_style) : '';
             const del = user && user.isAdmin ? '<button class="btn btn-danger btn-xs" type="button" data-del="' + window.ekgEsc(m.id) + '">حذف</button>' : '';
-            return '<div class="c-msg ' + (isMe ? 'me' : '') + '">' +
-              '<div class="c-head"><a href="/u/' + encodeURIComponent(m.user_id) + '" style="color:var(--accent);text-decoration:none;font-weight:800;">' + window.ekgEsc(m.display_name || 'لاعب') + '</a>' + role +
+            return '<div class="c-msg ' + (isMe ? 'me' : '') + frameCls + '">' +
+              '<div class="c-head"><a href="/u/' + encodeURIComponent(m.user_id) + '" class="' + nameCls.trim() + '" style="color:var(--accent);text-decoration:none;font-weight:800;">' + window.ekgEsc(m.display_name || 'لاعب') + '</a>' + decoTitle + role +
               '<span style="color:var(--muted);">' + window.ekgTimeAgo(m.created_at) + '</span>' + del + '</div>' +
               '<div class="c-body">' + window.ekgEsc(m.message) + '</div></div>';
           }).join('');

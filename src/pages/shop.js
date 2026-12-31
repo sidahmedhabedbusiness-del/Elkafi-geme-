@@ -46,6 +46,12 @@ export function renderShopPage() {
         </div>
       </div>
 
+      <div class="card" style="margin-top:14px;border-color:rgba(168,85,247,0.4);">
+        <h2 style="font-size:16px;font-weight:900;margin:0 0 6px;">✨ متجر الإطارات والألقاب بالكوينز</h2>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">اشترِ إطارات، خطوط أسماء، وألقاباً تظهر مباشرةً في <strong>الدردشة</strong> و<strong>لوحة الصدارة</strong>.</p>
+        <div id="decoShopGrid" class="grid-3" style="gap:10px;"><div class="empty">جاري تحميل الزخارف...</div></div>
+      </div>
+
       <div class="card" style="margin-top:14px;">
         <h2 style="font-size:15px;font-weight:900;margin:0 0 8px;">كيف تحصل على كوينز مجاناً؟</h2>
         <div style="font-size:13px;color:var(--muted);line-height:1.8;">
@@ -127,6 +133,65 @@ export function renderShopPage() {
           ccBtn.textContent = old;
         }
       });
+
+      const decoGrid = document.getElementById('decoShopGrid');
+      async function loadDecoShop() {
+        if (!decoGrid) return;
+        try {
+          const d = await window.ekgApi('/api/shop/decorations');
+          const items = d.items || [];
+          const owned = new Set(d.owned || []);
+          const eq = d.equipped || {};
+          if (!items.length) { decoGrid.innerHTML = '<div class="empty">لا توجد عناصر متاحة حالياً</div>'; return; }
+          decoGrid.innerHTML = items.map((it) => {
+            const isOwned = owned.has(it.id);
+            const isEq = (it.type === 'frame' && eq.frame === it.id) || (it.type === 'name_style' && eq.name_style === it.id) || (it.type === 'title' && eq.title === it.label);
+            const prevCls = it.type === 'frame' ? it.id : (it.type === 'name_style' ? it.id : '');
+            const preview = it.type === 'title'
+              ? '<span class="badge badge-gold">' + window.ekgEsc(it.label) + '</span>'
+              : '<span class="' + window.ekgEsc(prevCls) + '" style="display:inline-block;padding:4px 10px;border-radius:10px;font-weight:900;font-size:13px;">' + window.ekgEsc(it.label) + '</span>';
+            const btnTxt = isEq ? 'مُفعّل ✓' : (isOwned ? 'تفعيل' : ('شراء • ' + it.price + ' 🪙'));
+            const btnCls = isEq ? 'btn btn-xs' : (isOwned ? 'btn btn-xs btn-cyan' : 'btn btn-primary btn-xs');
+            return '<div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;">' +
+              '<span class="badge">' + (it.type === 'frame' ? 'إطار' : (it.type === 'name_style' ? 'لون اسم' : 'لقب')) + '</span>' +
+              '<div>' + preview + '</div>' +
+              '<button class="' + btnCls + '" type="button" style="width:100%;" data-deco-id="' + window.ekgEsc(it.id) + '" data-deco-type="' + window.ekgEsc(it.type) + '" data-deco-label="' + window.ekgEsc(it.label) + '" data-deco-owned="' + (isOwned ? '1' : '0') + '"' + (isEq ? ' disabled' : '') + '>' + btnTxt + '</button>' +
+            '</div>';
+          }).join('');
+        } catch (e) {
+          decoGrid.innerHTML = '<div class="empty">تعذّر تحميل متجر الإطارات</div>';
+        }
+      }
+      if (decoGrid) {
+        decoGrid.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-deco-id]');
+          if (!btn || btn.disabled) return;
+          const id = btn.dataset.decoId;
+          const type = btn.dataset.decoType;
+          const label = btn.dataset.decoLabel;
+          const isOwned = btn.dataset.decoOwned === '1';
+          btn.disabled = true;
+          try {
+            if (isOwned) {
+              const payload = type === 'frame' ? { frame: id } : (type === 'name_style' ? { name_style: id } : { title: label });
+              await window.ekgApi('/api/account/decorations', { method: 'POST', body: payload });
+              window.ekgToast('✨ تم تفعيل الزخرفة وتظهر الآن في الدردشة ولوحة الصدارة!');
+            } else {
+              const res = await window.ekgApi('/api/shop/decorations/buy', { method: 'POST', body: { itemId: id } });
+              if (res && res.coins_balance !== undefined) {
+                const el = document.getElementById('shopBal');
+                if (el) el.textContent = String(res.coins_balance);
+              }
+              window.ekgToast('🎉 تم الشراء والتفعيل بنجاح!');
+            }
+            loadDecoShop();
+          } catch (err) {
+            window.ekgToast((err && err.message) || 'سجّل الدخول أولاً أو تأكد من رصيدك');
+            btn.disabled = false;
+          }
+        });
+        loadDecoShop();
+      }
     })();
   `;
 
